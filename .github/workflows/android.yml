@@ -27,8 +27,16 @@ jobs:
         run: cd mobile && npm ci && npx cap sync android
       - name: Android licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - name: APK build
-        run: cd mobile/android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: APK build (stable signing key agar secrets set hain)
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_B64: ${{ secrets.PULSE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PULSE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PULSE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pulse.jks"; export KEYSTORE_PATH="$RUNNER_TEMP/pulse.jks"; fi
+          cd mobile/android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: pulse-apk

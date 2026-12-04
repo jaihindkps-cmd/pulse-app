@@ -18,6 +18,16 @@ android {
         }
     }
     signingConfigs {
+        // Stable key from CI secrets (KEYSTORE_PATH etc.): every APK is signed by the SAME key, so a new APK installs
+        // OVER the old app (no uninstall, no lost login). Without secrets the normal debug key is used.
+        if (System.getenv("KEYSTORE_PATH")) {
+            debug {
+                storeFile file(System.getenv("KEYSTORE_PATH"))
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
         release {
             // Upload key comes from CI secrets only; it is never stored in the repository.
             def ks = System.getenv("KEYSTORE_PATH")
