@@ -181,7 +181,7 @@ initShell();
     }
     p.then(function () { $("aPass").value = ""; }).catch(function (err) { signingUp = false; $("authErr").textContent = errMsg(err); }).then(function () { $("authBtn").disabled = false; });
   });
-  $("logoutBtn").addEventListener("click", function () { signOut(auth).then(function () { toast("Logged out"); }); });
+  $("logoutBtn").addEventListener("click", function () { explicitLogout = true; signOut(auth).then(function () { toast("Logged out"); }); });
 
   function stopAll() { stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
 
@@ -227,7 +227,13 @@ initShell();
         if (signingUp) return;
         afterAuth(u);
       } else {
-        stopAll(); UID = null; ME = null; $("livePill").hidden = true; showForms(); $("auth").hidden = false; $("convo").classList.remove("open"); activeChat = null;
+        // Logout sirf tab dikhao jab user ne khud Logout dabaya, ya (restore ke 3 sec baad bhi) session sach me nahi mila.
+        // Transient null event (WebView resume / storage hichkichahat) se ab login screen nahi aayegi.
+        var doOut = function () {
+          stopAll(); UID = null; ME = null; $("livePill").hidden = true; showForms(); $("auth").hidden = false; $("convo").classList.remove("open"); activeChat = null;
+        };
+        if (explicitLogout || !UID) { explicitLogout = false; doOut(); }
+        else setTimeout(function () { if (auth.currentUser) return; doOut(); }, 3000);
       }
     });
   }
@@ -247,6 +253,7 @@ initShell();
     if (!navigator.onLine) return true;
     return c === "unavailable" || c === "deadline-exceeded" || c === "resource-exhausted" || c === "cancelled" || c === "internal" || c === "auth/network-request-failed";
   }
+  var explicitLogout = false;
   function afterAuth(u, attempt) {
     attempt = attempt || 0;
     if (!u.emailVerified) { showVerify(u); return Promise.resolve(); }
@@ -275,7 +282,7 @@ initShell();
     }).catch(function (e) { $("vErr").textContent = errMsg(e); });
   });
   $("vResend").addEventListener("click", function () { if (auth && auth.currentUser) sendVerify(auth.currentUser); });
-  $("vOut").addEventListener("click", function () { signOut(auth); });
+  $("vOut").addEventListener("click", function () { explicitLogout = true; signOut(auth); });
 
   // ---- tabs ----
   var titles = { feed: "Pulse", jobs: "Jobs", discover: "Discover", nearby: "Nearby", studio: "Gaana Studio", chats: "Messages", profile: "Profile" };
