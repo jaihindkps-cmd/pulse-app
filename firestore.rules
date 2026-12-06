@@ -34,7 +34,8 @@ service cloud.firestore {
         && request.resource.data.get('city', '').size() <= 40
         && request.resource.data.get('work', '').size() <= 60
         && request.resource.data.get('about', '').size() <= 300
-        && genderOkFor(request.resource.data);
+        && genderOkFor(request.resource.data)
+        && (request.resource.data.get('creator', false) == false || isAdmin());
       // Normal self-edit (full profile, own uid only) OR admin flipping ONLY the verified/
       // verifyPending flags on SOMEONE ELSE's doc (Identity verification Approve/Reject,
       // and Members panel Ban/Premium never touch this collection at all).
@@ -58,6 +59,7 @@ service cloud.firestore {
           && request.resource.data.get('safetyStatus', '') in ['', 'safe', 'checkin']
           && request.resource.data.get('religion', '').size() <= 60 && request.resource.data.get('prefCity', '').size() <= 100
           && (request.resource.data.get('verified', false) == resource.data.get('verified', false) || isAdmin())
+          && (request.resource.data.get('creator', false) == resource.data.get('creator', false) || isAdmin())
           && (request.resource.data.get('verifyPending', false) == true || request.resource.data.get('verifyPending', false) == resource.data.get('verifyPending', false) || isAdmin()))
         || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified', 'verifyPending']))
       );
