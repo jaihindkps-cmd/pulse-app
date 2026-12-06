@@ -52,4 +52,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "Pulse — latest build ($(date -u +%Y-%m-%d))" \
             --notes "Khud-ba-khud bana APK, commit ${SHA} se. Ye ek debug build hai (testing ke liye, Play Store signed nahi)." \
-            --prerelease
+            --latest
