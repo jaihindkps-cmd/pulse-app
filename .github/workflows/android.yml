@@ -23,6 +23,7 @@ jobs:
           rm -rf mobile/www
           mkdir -p mobile/www
           cp -r public/. mobile/www/
+          echo "{\"sha\":\"$(git rev-parse --short HEAD)\"}" > mobile/www/version.json
       - name: Install aur sync
         run: cd mobile && npm ci && npx cap sync android
       - name: Android licenses

@@ -183,7 +183,9 @@ window.addEventListener("error", function (e) { ERRS.push({ t: new Date().toISOS
 window.addEventListener("unhandledrejection", function (e) { ERRS.push({ t: new Date().toISOString(), m: String((e.reason && e.reason.message) || e.reason || "").slice(0, 200) }); if (ERRS.length > 20) ERRS.shift(); });
 function syncLang() { try { var l = getLang() === "en" ? "en" : "hi"; if (document.documentElement.lang !== l) document.documentElement.lang = l; } catch (e) {} }
 
+import { checkUpdate } from "./update.js";
 export function initShell() {
+  setTimeout(checkUpdate, 4000);
   style(); installBanner(); syncLang(); setInterval(syncLang, 2000);
   var go = function () { miniButtons(); dataButton(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { go(); gate(); }); else { go(); gate(); }
