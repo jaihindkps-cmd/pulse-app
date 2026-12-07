@@ -12,10 +12,15 @@ const appJs = fs.readFileSync(appJsPath);
 const hash = crypto.createHash("sha256").update(appJs).digest("hex").slice(0, 10);
 
 let html = fs.readFileSync(indexPath, "utf8");
-const stamped = html.replace(/src="app\.js(?:\?v=[a-f0-9]+)?"/, 'src="app.js?v=' + hash + '"');
-if (stamped === html) {
+const tag = /src="app\.js(?:\?v=[a-f0-9]+)?"/;
+if (!tag.test(html)) {
   console.error("stamp-version: did not find app.js script tag to stamp -- check public/index.html");
   process.exit(1);
 }
-fs.writeFileSync(indexPath, stamped);
-console.log("Stamped app.js?v=" + hash + " into index.html");
+const stamped = html.replace(tag, 'src="app.js?v=' + hash + '"');
+if (stamped === html) {
+  console.log("app.js?v=" + hash + " already stamped (bundle unchanged)");
+} else {
+  fs.writeFileSync(indexPath, stamped);
+  console.log("Stamped app.js?v=" + hash + " into index.html");
+}
