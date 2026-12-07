@@ -55,6 +55,7 @@ service cloud.firestore {
           && request.resource.data.get('desig', '').size() <= 100 && request.resource.data.get('community', '').size() <= 100
           && request.resource.data.get('trustedContact', '').size() <= 16
           && request.resource.data.get('saathiMemory', '').size() <= 600
+          && request.resource.data.get('pk', '').size() <= 120
           && request.resource.data.get('circleMembers', []).size() <= 30
           && request.resource.data.get('safetyStatus', '') in ['', 'safe', 'checkin']
           && request.resource.data.get('religion', '').size() <= 60 && request.resource.data.get('prefCity', '').size() <= 100
@@ -216,7 +217,8 @@ service cloud.firestore {
         allow read: if signedIn() && inPair(mid);
         allow create: if signedIn() && inPair(mid)
           && notBanned() && request.resource.data.from == me()
-          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+          && request.resource.data.text is string && request.resource.data.text.size() > 0
+          && (request.resource.data.text.size() <= 1000 || (request.resource.data.text.size() <= 6000 && request.resource.data.text.matches('e2e1:[A-Za-z0-9+/=:]+')))
           && exists(/databases/$(database)/documents/matches/$(mid))
           && !isBlocked(me(), otherOf(mid)) && !isBlocked(otherOf(mid), me())
           // optional "reply to" quote -- jo bheja ja raha hai usi ka ek chhota snapshot, koi extra field nahi
@@ -224,7 +226,8 @@ service cloud.firestore {
               (request.resource.data.replyTo.keys().hasOnly(['id', 'from', 'fromName', 'text'])
                && request.resource.data.replyTo.id is string
                && request.resource.data.replyTo.from is string
-               && request.resource.data.replyTo.text is string && request.resource.data.replyTo.text.size() <= 120));
+               && request.resource.data.replyTo.text is string
+               && (request.resource.data.replyTo.text.size() <= 120 || (request.resource.data.replyTo.text.size() <= 1000 && request.resource.data.replyTo.text.matches('e2e1:[A-Za-z0-9+/=:]+')))));
         // Reactions: dono me se koi bhi emoji laga/hata sakta hai, lekin SIRF apni hi entry -- kisi aur ki nahi, aur na hi message ka text badal sakta hai.
         allow update: if signedIn() && inPair(mid) && notBanned()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
