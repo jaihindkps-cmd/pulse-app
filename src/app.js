@@ -879,15 +879,24 @@ initShell();
     if (SCAM_MONEY.test(t) || PII.test(t)) { if (!window.confirm("⚠️ Safety: paisa, OTP, bank details, phone number ya link bhejna risky ho sakta hai. Pehle bharosa banao. Phir bhi bhejna hai?")) { inp.value = t; return; } }
     var rd = replyDraft ? { id: replyDraft.id, from: replyDraft.from, fromName: replyDraft.fromName || "", text: String(replyDraft.text || "").slice(0, 120) } : null;
     cancelReply(); typingOn = false; lastTypingSent = 0;
+    var plainRd = rd ? Object.assign({}, rd) : null;
+    function put(text, reply) {
+      var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
+      var msgData = { from: UID, text: text, createdAt: serverTimestamp() };
+      if (reply) msgData.replyTo = reply;
+      b.set(mref, msgData);
+      var upd = { lastText: text, lastAt: serverTimestamp(), lastFrom: UID }; upd["typing_" + UID] = null;
+      b.update(doc(db, "matches", c.mid), upd);
+      return b.commit();
+    }
     Promise.all([E2E.enc(t, c.id), rd ? E2E.enc(rd.text, c.id) : null]).then(function (r) {
-    var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
-    var msgData = { from: UID, text: r[0], createdAt: serverTimestamp() };
-    if (rd) { rd.text = r[1]; msgData.replyTo = rd; }
-    b.set(mref, msgData);
-    var upd = { lastText: r[0], lastAt: serverTimestamp(), lastFrom: UID }; upd["typing_" + UID] = null;
-    b.update(doc(db, "matches", c.mid), upd);
-    return b.commit().then(function () { bump("cMsgs"); }).catch(function (e) { toast(e && e.code === "permission-denied" ? "This user is not available" : errMsg(e)); });
-    });
+      var reply = rd ? Object.assign({}, rd, { text: r[1] }) : null, wasEnc = r[0] !== t;
+      return put(r[0], reply).catch(function (e) {
+        // Server par purane rules (bina e2e support) abhi lage hon to message atke nahi: ek baar plain bhej do.
+        if (wasEnc && e && e.code === "permission-denied") return put(t, plainRd);
+        throw e;
+      });
+    }).then(function () { bump("cMsgs"); }).catch(function (e) { toast(e && e.code === "permission-denied" ? "This user is not available" : errMsg(e)); });
   }
   $("sendBtn").addEventListener("click", sendMsg);
   $("msgInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendMsg(); });
