@@ -847,7 +847,7 @@ body{background:var(--bg)}
   <main class="screen" id="screen-discover" hidden>
     <div id="mFilterBox" hidden><button class="btn-outline" id="mFilterBtn" style="width:100%;padding:10px;margin-bottom:8px">🔎 Filters (age, religion, status, city)</button><div class="st-card" id="mFilter" hidden>
       <div class="st-row"><input class="bh-in" id="fAgeMin" type="number" placeholder="Age from" style="margin:0 0 8px"><input class="bh-in" id="fAgeMax" type="number" placeholder="Age to" style="margin:0 0 8px"></div>
-      <input class="bh-in" id="fReligion" placeholder="Religion"><input class="bh-in" id="fCity" placeholder="City"><select class="bh-in" id="fMarital"><option value="">Any marital status</option><option>Never married</option><option>Divorced</option><option>Widowed</option></select>
+      <input class="bh-in" id="fReligion" placeholder="Religion"><input class="bh-in" id="fCity" placeholder="City"><select class="bh-in" id="fMarital" aria-label="Marital status"><option value="">Any marital status</option><option>Never married</option><option>Divorced</option><option>Widowed</option></select>
       <button class="btn-grad" id="fApply" style="width:100%;padding:11px">Apply filters</button></div></div>
     <div class="liked-banner" id="likedBanner" hidden></div>
     <div class="deck-wrap" id="deck"></div>
@@ -870,7 +870,7 @@ body{background:var(--bg)}
     <div id="bhajanPanel" hidden>
       <div class="st-card bh-hero"><div class="om">🕉️</div><h3>Bhajan Room</h3><p class="st-sub">Sing together with 2 to 8 people. Everyone sees the same line live, with diya, flowers and bell.</p>
         <input id="bhName" class="bh-in" maxlength="40" placeholder="Room name (e.g. Evening Aarti)">
-        <select id="bhPick" class="bh-in"></select>
+        <select id="bhPick" aria-label="Choose bhajan" class="bh-in"></select>
         <textarea id="bhOwn" class="bh-in" rows="3" maxlength="1500" placeholder="Your own bhajan (one line per row)" hidden></textarea>
         <button class="btn-grad" id="bhCreate" style="width:100%;padding:13px">Create room</button>
         <div class="bh-or">or</div>
@@ -888,9 +888,9 @@ body{background:var(--bg)}
       <h3>Create a song</h3>
       <p class="st-sub">Type an idea. AI writes the lyrics and the tune is made on your phone. Then sing it in your own voice.</p>
       <textarea id="stPrompt" rows="2" maxlength="300" placeholder="e.g. a memory of old friendship in the rain, or a thank-you note for Dad..."></textarea>
-      <div class="st-row"><select id="stGenre"></select><select id="stMood"><option value="">Mood: let AI choose</option><option value="khushi">Happy</option><option value="udaas">Sad</option><option value="pyaar">Romantic</option><option value="josh">Energetic</option><option value="shaanti">Peaceful</option></select></div>
-      <div class="st-row"><select id="stSinger"><option value="f">Female singer</option><option value="m">Male singer</option></select><select id="stLang"><option value="hi">Lyrics: Hindi</option><option value="en">Lyrics: English</option><option value="hinglish">Lyrics: Hinglish</option></select></div>
-      <div class="st-row"><select id="stVoicePick"><option value="">Auto voice</option></select><button class="btn-outline" id="stTest" type="button">Hear voice</button></div>
+      <div class="st-row"><select id="stGenre" aria-label="Genre"></select><select id="stMood" aria-label="Mood"><option value="">Mood: let AI choose</option><option value="khushi">Happy</option><option value="udaas">Sad</option><option value="pyaar">Romantic</option><option value="josh">Energetic</option><option value="shaanti">Peaceful</option></select></div>
+      <div class="st-row"><select id="stSinger" aria-label="Singer voice"><option value="f">Female singer</option><option value="m">Male singer</option></select><select id="stLang" aria-label="Lyrics language"><option value="hi">Lyrics: Hindi</option><option value="en">Lyrics: English</option><option value="hinglish">Lyrics: Hinglish</option></select></div>
+      <div class="st-row"><select id="stVoicePick" aria-label="Voice"><option value="">Auto voice</option></select><button class="btn-outline" id="stTest" type="button">Hear voice</button></div>
       <button class="btn-grad" id="stMake" style="width:100%;padding:13px">Create song</button>
       <div class="st-note" id="stNote"></div>
     </div>
