@@ -7,7 +7,7 @@
 var ICE = { iceServers: [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478", "stun:stun.nextcloud.com:443"] },
   { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turn:openrelay.metered.ca:443?transport=tcp", "turns:openrelay.metered.ca:443?transport=tcp", "turn:staticauth.openrelay.metered.ca:80", "turn:staticauth.openrelay.metered.ca:443?transport=tcp", "turns:staticauth.openrelay.metered.ca:443?transport=tcp"], username: "openrelayproject", credential: "openrelayproject" }
-] };
+], iceCandidatePoolSize: 4, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" };
 
 export function supported() { return !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
 
@@ -111,7 +111,7 @@ function waitIce(pc, ms) {
 
 function mk(stream, onTrack, onState, onData, relay) {
   // relay=true (private anonymous talks): media goes only through the TURN relay, so the other person never learns your IP address.
-  var pc = new RTCPeerConnection(relay ? { iceServers: ICE.iceServers, iceTransportPolicy: "relay" } : ICE);
+  var pc = new RTCPeerConnection(relay ? { iceServers: ICE.iceServers, iceTransportPolicy: "relay", bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" } : ICE);
   try { pc.fx = pc.createDataChannel("fx", { negotiated: true, id: 1 }); pc.fx.onmessage = function (e) { if (onData) onData(e.data); }; } catch (e) {}
   stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
   try {

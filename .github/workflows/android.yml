@@ -26,11 +26,26 @@ jobs:
           echo "{\"sha\":\"$(git rev-parse --short HEAD)\"}" > mobile/www/version.json
       - name: Install aur sync
         run: cd mobile && npm ci && npx cap sync android
+      # Secrets na hon to bhi har build SAME key se sign ho: debug keystore ko Actions cache me rakh lo.
+      # Isse naya APK purane app ke upar install hota hai (uninstall nahi, login nahi jaata).
+      - name: Stable signing key (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pulse-debug-keystore-v1
+      - name: Keystore banao agar cache me nahi hai
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Android licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: APK build (stable signing key agar secrets set hain)
         env:
           VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.${{ github.run_number }}
           KEYSTORE_B64: ${{ secrets.PULSE_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PULSE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
