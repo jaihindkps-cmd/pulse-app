@@ -1,0 +1,16 @@
+name: team-nightly
+on:
+  schedule:
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect and run tests and audits (free, no AI)
+        run: |
+          set +e; rc=0
+          if [ -f package.json ]; then npm ci && (npm test --if-present) && (npm audit --audit-level=high); rc=$((rc+$?)); fi
+          if [ -f requirements.txt ]; then pip install -r requirements.txt && pip install pytest pip-audit && (pytest -q || [ $? -eq 5 ]) && pip-audit -r requirements.txt; rc=$((rc+$?)); fi
+          exit $rc
