@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head><script>try{if((localStorage.pulse_lang||"en")!=="en")document.documentElement.lang="hi"}catch(e){}</script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0E1626">
 <title>Pulse</title>
@@ -22,7 +22,7 @@
     --line: #e6e3ef;
     --fg: #16131f;
     --muted: #6b6578;
-    --faint: #9b94a8;
+    --faint: #6f6880;
     --accent: #D92646;
     --accent-2: #F0405E;
     --accent-3: #18c2a8;
@@ -40,7 +40,7 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #0d0b14; --surface: #16131f; --surface-2: #211c2e; --line: #2b2539;
-      --fg: #f4f1fb; --muted: #a79fb8; --faint: #726a85;
+      --fg: #f4f1fb; --muted: #a79fb8; --faint: #9a92ad;
       --accent: #9b7bff; --accent-2: #ff6ba3; --accent-3: #2ad4ba;
       --shadow: 0 10px 34px rgba(0,0,0,0.5); --shadow-lg: 0 20px 55px rgba(0,0,0,0.6);
       color-scheme: dark;
@@ -48,7 +48,7 @@
   }
   :root[data-theme="dark"] {
     --bg: #0d0b14; --surface: #16131f; --surface-2: #211c2e; --line: #2b2539;
-    --fg: #f4f1fb; --muted: #a79fb8; --faint: #726a85;
+    --fg: #f4f1fb; --muted: #a79fb8; --faint: #9a92ad;
     --accent: #9b7bff; --accent-2: #ff6ba3; --accent-3: #2ad4ba;
     --shadow: 0 10px 34px rgba(0,0,0,0.5); --shadow-lg: 0 20px 55px rgba(0,0,0,0.6);
     color-scheme: dark;
@@ -352,6 +352,7 @@
   #signupOnly[hidden] { display: none; }
   .auth-err { color: var(--accent-2); font-size: 13px; min-height: 18px; font-weight: 600; }
   .tab-dot { position: absolute; top: 2px; right: calc(50% - 20px); width: 10px; height: 10px; border-radius: 50%; background: var(--accent-2); border: 2px solid var(--surface); }
+  .form input:focus-visible, .form select:focus-visible, .form textarea:focus-visible, .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; line-height: 1.6; }
   .swipe-card .about { font-size: 13px; opacity: .9; margin: 0 0 10px; line-height: 1.45; }
@@ -1134,5 +1135,5 @@ body{background:var(--bg)}
   <div class="toast" id="toast"></div>
 </div>
 
-<script src="app.js?v=c276048201" defer></script>
+<script src="app.js?v=02187bcd6f" defer></script>
 <script>if("serviceWorker" in navigator && location.protocol.indexOf("http")===0){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}</script></body></html>

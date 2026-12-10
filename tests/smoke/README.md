@@ -1,0 +1,1 @@
+Smoke test: `cd /tmp && mkdir pw && cd pw && npm i playwright && npx playwright install chromium`, then from the repo root `npm run build && PW_DIR=/tmp/pw node tests/smoke/smoke.mjs` (serves public/, blocks all non-localhost network).

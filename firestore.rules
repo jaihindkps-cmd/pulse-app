@@ -35,7 +35,8 @@ service cloud.firestore {
         && request.resource.data.get('work', '').size() <= 60
         && request.resource.data.get('about', '').size() <= 300
         && genderOkFor(request.resource.data)
-        && (request.resource.data.get('creator', false) == false || isAdmin());
+        && (request.resource.data.get('creator', false) == false || isAdmin())
+        && (isAdmin() || (request.resource.data.get('verified', false) == false && request.resource.data.get('verifyPending', false) == false));
       // Normal self-edit (full profile, own uid only) OR admin flipping ONLY the verified/
       // verifyPending flags on SOMEONE ELSE's doc (Identity verification Approve/Reject,
       // and Members panel Ban/Premium never touch this collection at all).
@@ -95,6 +96,7 @@ service cloud.firestore {
         && request.resource.data.mode == myMode()
         && request.resource.data.get('text', '').size() <= 150
         && request.resource.data.get('photo', '').size() <= 400000
+        && request.resource.data.get('photo', '').matches('^$|data:image/jpeg;base64,[A-Za-z0-9+/=]+')
         && (request.resource.data.get('text', '').size() > 0 || request.resource.data.get('photo', '').size() > 0);
       allow delete: if signedIn() && (resource.data.uid == me() || isAdmin());
     }
@@ -265,7 +267,7 @@ service cloud.firestore {
 
     // Report: likh sakte ho, padh nahi (sirf admin console me dikhti hain).
     match /reports/{id} {
-      allow create: if signedIn() && request.resource.data.from == me()
+      allow create: if signedIn() && request.resource.data.from == me() && id.matches('[A-Za-z0-9_-]{1,60}')
         && request.resource.data.get('reason', '').size() <= 200
         && request.resource.data.get('log', '').size() <= 4000;
       // Creator sirf reports padh sakta hai (aur kuch nahi).
@@ -278,7 +280,8 @@ service cloud.firestore {
       allow get: if loggedIn() || isAdmin();
       allow list: if isAdmin();
       allow delete: if isAdmin() || (loggedIn() && resource.data.uid == me());
-      allow create, update: if loggedIn() && id.size() >= 16 && id.size() <= 40
+      allow create, update: if loggedIn() && id.size() >= 16 && id.size() <= 40 && id.matches('[A-Za-z0-9_-]+')
+        && (resource == null || resource.data.uid == me())
         && request.resource.data.uid == me()
         && request.resource.data.keys().hasOnly(['uid', 'app', 'ver', 'lang', 'tz', 'ua', 'first', 'last'])
         && request.resource.data.get('app', '') in ['web', 'android']
@@ -289,7 +292,9 @@ service cloud.firestore {
       allow get: if loggedIn();
       allow list: if isAdmin();
       allow write: if isAdmin();
-      allow update: if loggedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt']);
+      allow update: if loggedIn() && exists(/databases/$(database)/documents/devices/$(id))
+        && get(/databases/$(database)/documents/devices/$(id)).data.uid == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt']);
     }
 
     match /bans/{uid} {
@@ -309,7 +314,9 @@ service cloud.firestore {
       allow update: if signedIn() && notBanned() && (
         (resource.data.host == me() && request.resource.data.host == me())
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'flowers', 'updatedAt'])
-            && request.resource.data.members.size() <= 12 && me() in request.resource.data.members));
+            && request.resource.data.members.size() <= 12 && me() in request.resource.data.members
+            && request.resource.data.members.toSet().difference(resource.data.members.toSet()).hasOnly([me()])
+            && resource.data.members.toSet().difference(request.resource.data.members.toSet()).size() == 0));
       allow delete: if signedIn() && resource.data.host == me();
       match /msgs/{mid} {
         allow read: if signedIn() && me() in get(/databases/$(database)/documents/rooms/$(rid)).data.members;
@@ -328,7 +335,9 @@ service cloud.firestore {
         && request.resource.data.members == [me()];
       allow update: if signedIn() && notBanned()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
-        && me() in request.resource.data.members;
+        && me() in request.resource.data.members
+        && request.resource.data.members.toSet().difference(resource.data.members.toSet()).hasOnly([me()])
+        && resource.data.members.toSet().difference(request.resource.data.members.toSet()).size() == 0;
       match /msgs/{mid} {
         allow read: if signedIn();
         allow create: if signedIn() && notBanned() && request.resource.data.from == me()
@@ -362,7 +371,9 @@ service cloud.firestore {
         && request.resource.data.room is string && request.resource.data.room.size() <= 20;
       allow update: if signedIn() && (resource.data.from == me() || resource.data.to == me())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'endedBy'])
-        && request.resource.data.status in ['accepted', 'declined', 'ended', 'cancelled'];
+        && request.resource.data.status in ['accepted', 'declined', 'ended', 'cancelled']
+        && (request.resource.data.status != 'accepted' || (resource.data.to == me() && resource.data.status == 'pending'))
+        && (resource.data.status in ['pending', 'accepted'] || request.resource.data.status == resource.data.status);
       allow delete: if signedIn() && (resource.data.from == me() || resource.data.to == me());
       match /msgs/{mid} {
         allow read, delete: if signedIn() && reqMember(rid);
@@ -468,6 +479,7 @@ service cloud.firestore {
       allow list: if signedIn() && isAdmin();
       allow create, update: if signedIn() && uid == me() && notBanned()
         && request.resource.data.get('photo', '').size() <= 700000 && request.resource.data.get('photo', '').size() > 0
+        && request.resource.data.get('photo', '').matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
         && request.resource.data.status == 'pending';
       allow delete: if isAdmin();
     }

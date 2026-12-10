@@ -400,7 +400,7 @@ initShell();
     mine.addEventListener("click", function () { if (myStory) openStoryView(myStory, true); else openStoryComposer(); });
     bar.appendChild(mine);
     storyGroups.forEach(function (s) {
-      var node = el('<div class="story"><div class="ring ' + (seen[s.id] ? "seen" : "") + '"><div class="av" style="background:' + (s.photo ? ("center/cover url(" + s.photo + ")") : g(s.uid)) + '">' + (s.photo ? "" : ini(s.name)) + '</div></div><span>' + esc(s.name) + '</span></div>');
+      var node = el('<div class="story"><div class="ring ' + (seen[s.id] ? "seen" : "") + '"><div class="av" style="background:' + (s.photo && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s.photo) ? ("center/cover url(" + s.photo + ")") : g(s.uid)) + '">' + (s.photo && /^data:image\/jpeg;base64,/.test(s.photo) ? "" : ini(s.name)) + '</div></div><span>' + esc(s.name) + '</span></div>');
       node.addEventListener("click", function () { markSeen(s.id); node.querySelector(".ring").classList.add("seen"); openStoryView(s, false); });
       bar.appendChild(node);
     });
@@ -1770,7 +1770,7 @@ initShell();
     box.appendChild(el('<div><div class="section-title" style="margin-top:14px">Identity verification requests</div><div id="crVerify" class="st-note">Loading…</div></div>'));
     getDocs(query(collection(db, "verifications"), orderBy("createdAt", "desc"), limit(20))).then(function (s) {
       var l = $("crVerify"); l.innerHTML = s.empty ? "No pending requests." : "";
-      s.forEach(function (d) { var r = d.data(), row = el('<div class="cr-row" data-notr style="align-items:center;gap:10px"><div style="width:46px;height:46px;border-radius:10px;background:center/cover url(' + r.photo + ');flex:none"></div><b>' + esc(r.name || d.id) + '</b><button class="btn-grad" style="padding:4px 10px;margin-left:auto">Approve</button><button class="btn-outline" style="padding:4px 10px">Reject</button></div>');
+      s.forEach(function (d) { var r = d.data(), row = el('<div class="cr-row" data-notr style="align-items:center;gap:10px"><div style="width:46px;height:46px;border-radius:10px;background:' + (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(r.photo || '') ? 'center/cover url(' + r.photo + ')' : '#444') + ';flex:none"></div><b>' + esc(r.name || d.id) + '</b><button class="btn-grad" style="padding:4px 10px;margin-left:auto">Approve</button><button class="btn-outline" style="padding:4px 10px">Reject</button></div>');
         row.querySelectorAll("button")[0].addEventListener("click", function () { updateDoc(doc(db, "users", d.id), { verified: true, verifyPending: false }).then(function () { return deleteDoc(doc(db, "verifications", d.id)); }).then(function () { row.remove(); toast("Approved"); }).catch(function (e) { toast(errMsg(e)); }); });
         row.querySelectorAll("button")[1].addEventListener("click", function () { updateDoc(doc(db, "users", d.id), { verified: false, verifyPending: false }).then(function () { return deleteDoc(doc(db, "verifications", d.id)); }).then(function () { row.remove(); toast("Rejected"); }).catch(function (e) { toast(errMsg(e)); }); });
         l.appendChild(row); });
