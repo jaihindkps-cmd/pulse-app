@@ -109,6 +109,9 @@ function waitIce(pc, ms) {
   });
 }
 
+export function codecRank(cores) {
+  return cores >= 8 ? { "video/AV1": 0, "video/VP9": 1, "video/H264": 2, "video/VP8": 3 } : { "video/H264": 0, "video/VP8": 1, "video/VP9": 2 };
+}
 function mk(stream, onTrack, onState, onData, relay) {
   // relay=true (private anonymous talks): media goes only through the TURN relay, so the other person never learns your IP address.
   var pc = new RTCPeerConnection(relay ? { iceServers: ICE.iceServers, iceTransportPolicy: "relay" } : ICE);
@@ -116,7 +119,9 @@ function mk(stream, onTrack, onState, onData, relay) {
   stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
   try {
     var caps = window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
-    if (caps) { var rank = { "video/H264": 0, "video/VP8": 1, "video/VP9": 2 }, cs = caps.codecs.slice().sort(function (a, b) { return (rank[a.mimeType] === undefined ? 9 : rank[a.mimeType]) - (rank[b.mimeType] === undefined ? 9 : rank[b.mimeType]); });
+    // Strong phones (8+ cores) get AV1/VP9 first: same quality at much lower bitrate (less data). Others keep H264 first
+    // (hardware-encoded, light on battery). Any unsupported codec is simply absent from caps, so this always falls back safely.
+    if (caps) { var rank = codecRank(navigator.hardwareConcurrency), cs = caps.codecs.slice().sort(function (a, b) { return (rank[a.mimeType] === undefined ? 9 : rank[a.mimeType]) - (rank[b.mimeType] === undefined ? 9 : rank[b.mimeType]); });
       pc.getTransceivers().forEach(function (t) { if (t.sender && t.sender.track && t.sender.track.kind === "video" && t.setCodecPreferences) t.setCodecPreferences(cs); }); }
   } catch (e) {}
   pc.ontrack = function (e) { onTrack(e.streams[0] || new MediaStream([e.track])); };
