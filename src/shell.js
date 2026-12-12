@@ -137,7 +137,7 @@ function handle(c) {
   if (!a || a === "allow") { if (st) { ls("pulse_lockstate", null); var l = $("pxLock"); if (l) l.hidden = true; } return; }
   var done = ls("pulse_cmd_n") === c.n;
   ls("pulse_lockstate", a);
-  if (a === "lock") { lockView("The owner has locked Pulse on this device.", "मालिक ने इस डिवाइस पर Pulse लॉक कर दिया है।"); try { signOut(getAuth()); } catch (e) {} ack(c); return; }
+  if (a === "lock") { lockView("The owner has locked Pulse on this device.", "मालिक ने इस डिवाइस पर Pulse लॉक कर दिया है।"); if (!done) { ls("pulse_cmd_n", c.n); try { signOut(getAuth()); } catch (e) {} ack(c); } return; }
   if (!done && (a === "wipe" || a === "remove")) {
     var n = c.n; wipe(); ls("pulse_cmd_n", n); ls("pulse_lockstate", a);
     ack(c); try { signOut(getAuth()); } catch (e) {}
@@ -146,7 +146,6 @@ function handle(c) {
     return;
   }
   lockView(a === "lock" ? "The owner has locked Pulse on this device." : "Pulse’s data was erased from this device by the owner.", a === "lock" ? "मालिक ने इस डिवाइस पर Pulse लॉक कर दिया है।" : "मालिक ने इस डिवाइस से Pulse का डेटा मिटा दिया है।");
-  try { signOut(getAuth()); } catch (e) {}
 }
 function ack(c) { try { updateDoc(doc(DB, "deviceCmd", deviceId()), { ack: String(c.n || ""), ackAt: serverTimestamp() }).catch(function () {}); } catch (e) {} }
 
@@ -184,7 +183,9 @@ window.addEventListener("error", function (e) { ERRS.push({ t: new Date().toISOS
 window.addEventListener("unhandledrejection", function (e) { ERRS.push({ t: new Date().toISOString(), m: String((e.reason && e.reason.message) || e.reason || "").slice(0, 200) }); if (ERRS.length > 20) ERRS.shift(); });
 function syncLang() { try { var l = getLang() === "en" ? "en" : "hi"; if (document.documentElement.lang !== l) document.documentElement.lang = l; } catch (e) {} }
 
+import { checkUpdate } from "./update.js";
 export function initShell() {
+  setTimeout(checkUpdate, 4000);
   style(); installBanner(); syncLang(); setInterval(syncLang, 2000);
   var go = function () { miniButtons(); dataButton(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { go(); gate(); }); else { go(); gate(); }

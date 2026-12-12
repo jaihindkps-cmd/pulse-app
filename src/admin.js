@@ -21,7 +21,7 @@ fetch("/firebase-config.json").then(function (r) { return r.json(); }).then(func
       root.innerHTML = out() + tabs() + "<p>" + rows.length + " devices</p>" + rows.map(function (x) {
         var r = x.r, t = r.last && r.last.toDate ? r.last.toDate().toLocaleString() : "";
         return '<div class="c"><b>' + esc(x.name || "(no name)") + '</b> <small>' + esc(r.app) + " v" + esc(r.ver) + " · " + esc(r.tz) + " · " + esc(r.lang) + '</small><br><small>last seen ' + esc(t) + '</small><br><small>user <code>' + esc(r.uid) + '</code></small><br><small>' + esc(r.ua) + '</small><br>' +
-          ["lock", "wipe", "remove", "allow"].map(function (a) { return '<button data-cmd="' + a + '" data-dev="' + x.id + '">' + ({ lock: "Lock", wipe: "Wipe data", remove: "Remove app", allow: "Unlock" })[a] + '</button>'; }).join(" ") + '</div>';
+          ["lock", "wipe", "remove", "allow"].map(function (a) { return '<button data-cmd="' + a + '" data-dev="' + esc(x.id) + '">' + ({ lock: "Lock", wipe: "Wipe data", remove: "Remove app", allow: "Unlock" })[a] + '</button>'; }).join(" ") + '</div>';
       }).join("");
       bind();
     }).catch(function () { root.innerHTML = "<p>Not allowed. Sign in with the owner account.</p>" + out(); bind(); });
@@ -34,7 +34,7 @@ fetch("/firebase-config.json").then(function (r) { return r.json(); }).then(func
       var cnt = {}; s.docs.forEach(function (d) { var k = d.data().against; if (k) cnt[k] = (cnt[k] || 0) + 1; });
       root.innerHTML = out() + tabs() + s.docs.map(function (d) {
         var r = d.data();
-        return '<div class="c"><b>' + esc(r.reason) + '</b> <small>' + esc(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleString() : "") + '</small><br>against: <code>' + esc(r.against || r.target || "?") + '</code>' + (cnt[r.against] > 1 ? ' <b style="color:#c00">reported ' + cnt[r.against] + '×</b>' : '') + '<pre>' + esc(r.log || "") + '</pre><button data-ban="' + esc(r.against || "") + '">Ban user</button> <button data-del="' + d.id + '">Dismiss</button></div>';
+        return '<div class="c"><b>' + esc(r.reason) + '</b> <small>' + esc(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleString() : "") + '</small><br>against: <code>' + esc(r.against || r.target || "?") + '</code>' + (cnt[r.against] > 1 ? ' <b style="color:#c00">reported ' + cnt[r.against] + '×</b>' : '') + '<pre>' + esc(r.log || "") + '</pre><button data-ban="' + esc(r.against || "") + '">Ban user</button> <button data-del="' + esc(d.id) + '">Dismiss</button></div>';
       }).join("");
       bind();
     }).catch(function () { root.innerHTML = "<p>Not allowed. Sign in with the owner account.</p>" + out(); bind(); });

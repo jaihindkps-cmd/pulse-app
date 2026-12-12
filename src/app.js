@@ -10,6 +10,7 @@ import { initAI, chat as aiChat, json as aiJson, aiWorking } from "./ai.js";
 import { buildSong, Player, renderWav, GENRES } from "./music.js";
 import { singLine, voiceList, langOf, singerSupported, stopSinging } from "./singer.js";
 import * as Call from "./call.js";
+import * as E2E from "./e2e.js";
 import { serviceStart, serviceStop, routeAvailable, routeStart, routeList, routeSet, routeStop, startTone, stopTone, chime, secureScreen } from "./audioroute.js";
 import { FILTERS, STICKERS, effectsSupported, createEffects } from "./effects.js";
 import { DHAMS, art as dhamArt, photoOrArt, loadPhotos, daily as dailyDham, kindName, kindSym, loadDeityPhotos } from "./dham.js";
@@ -181,7 +182,7 @@ initShell();
     }
     p.then(function () { $("aPass").value = ""; }).catch(function (err) { signingUp = false; $("authErr").textContent = errMsg(err); }).then(function () { $("authBtn").disabled = false; });
   });
-  $("logoutBtn").addEventListener("click", function () { signOut(auth).then(function () { toast("Logged out"); }); });
+  $("logoutBtn").addEventListener("click", function () { explicitLogout = true; signOut(auth).then(function () { toast("Logged out"); }); });
 
   function stopAll() { stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
 
@@ -227,7 +228,13 @@ initShell();
         if (signingUp) return;
         afterAuth(u);
       } else {
-        stopAll(); UID = null; ME = null; $("livePill").hidden = true; showForms(); $("auth").hidden = false; $("convo").classList.remove("open"); activeChat = null;
+        // Logout sirf tab dikhao jab user ne khud Logout dabaya, ya (restore ke 3 sec baad bhi) session sach me nahi mila.
+        // Transient null event (WebView resume / storage hichkichahat) se ab login screen nahi aayegi.
+        var doOut = function () {
+          stopAll(); UID = null; ME = null; $("livePill").hidden = true; showForms(); $("auth").hidden = false; $("convo").classList.remove("open"); activeChat = null;
+        };
+        if (explicitLogout || !UID) { explicitLogout = false; doOut(); }
+        else setTimeout(function () { if (auth.currentUser) return; doOut(); }, 3000);
       }
     });
   }
@@ -247,18 +254,23 @@ initShell();
     if (!navigator.onLine) return true;
     return c === "unavailable" || c === "deadline-exceeded" || c === "resource-exhausted" || c === "cancelled" || c === "internal" || c === "auth/network-request-failed";
   }
+  var explicitLogout = false;
   function afterAuth(u, attempt) {
     attempt = attempt || 0;
     if (!u.emailVerified) { showVerify(u); return Promise.resolve(); }
     return getDoc(doc(db, "users", u.uid)).then(function (s) {
       if (!s.exists()) {
+        // Offline cache se "nahi mila" aaya ho to ye pakka nahi hai -- logout mat karo, dobara try karo.
+        if (s.metadata && s.metadata.fromCache && attempt < 5) { setTimeout(function () { afterAuth(u, attempt + 1); }, 1500); return; }
         var isGoogle = (u.providerData || []).some(function (p) { return p.providerId === "google.com"; });
         if (isGoogle) { showGoogleOnboarding(u); return; }
         signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "No profile found. Please create a new account."; return;
       }
-      return getDoc(doc(db, "bans", u.uid)).catch(function () { return { exists: function () { return false; } }; }).then(function (b) { if (b.exists()) { signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "This account has been suspended for breaking the rules."; return; } showForms(); UID = u.uid; ME = Object.assign({}, s.data(), { uid: UID }); start(); });
+      return getDoc(doc(db, "bans", u.uid)).catch(function () { return { exists: function () { return false; } }; }).then(function (b) { if (b.exists()) { signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "This account has been suspended for breaking the rules."; return; } showForms(); UID = u.uid; ME = Object.assign({}, s.data(), { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, updateDoc: updateDoc }, UID, ME.pk); start(); });
     }).catch(function (e) {
-      if (isTransientErr(e) && attempt < 5) { if (attempt === 0) toast("Reconnecting..."); setTimeout(function () { afterAuth(u, attempt + 1); }, Math.min(1000 * Math.pow(1.7, attempt), 8000)); return; }
+      // permission-denied aksar sirf purane token ki wajah se hota hai (app resume ke turant baad): token taaza karke dobara try.
+      if (e && e.code === "permission-denied" && attempt < 3) { u.getIdToken(true).catch(function () {}).then(function () { setTimeout(function () { afterAuth(u, attempt + 1); }, 800); }); return; }
+      if (isTransientErr(e) && attempt < 8) { if (attempt === 0) toast("Reconnecting..."); setTimeout(function () { afterAuth(u, attempt + 1); }, Math.min(1000 * Math.pow(1.7, attempt), 8000)); return; }
       showForms(); $("auth").hidden = false; $("authErr").textContent = errMsg(e);
     });
   }
@@ -275,7 +287,7 @@ initShell();
     }).catch(function (e) { $("vErr").textContent = errMsg(e); });
   });
   $("vResend").addEventListener("click", function () { if (auth && auth.currentUser) sendVerify(auth.currentUser); });
-  $("vOut").addEventListener("click", function () { signOut(auth); });
+  $("vOut").addEventListener("click", function () { explicitLogout = true; signOut(auth); });
 
   // ---- tabs ----
   var titles = { feed: "Pulse", jobs: "Jobs", discover: "Discover", nearby: "Nearby", studio: "Gaana Studio", chats: "Messages", profile: "Profile" };
@@ -388,7 +400,7 @@ initShell();
     mine.addEventListener("click", function () { if (myStory) openStoryView(myStory, true); else openStoryComposer(); });
     bar.appendChild(mine);
     storyGroups.forEach(function (s) {
-      var node = el('<div class="story"><div class="ring ' + (seen[s.id] ? "seen" : "") + '"><div class="av" style="background:' + (s.photo ? ("center/cover url(" + s.photo + ")") : g(s.uid)) + '">' + (s.photo ? "" : ini(s.name)) + '</div></div><span>' + esc(s.name) + '</span></div>');
+      var node = el('<div class="story"><div class="ring ' + (seen[s.id] ? "seen" : "") + '"><div class="av" style="background:' + (s.photo && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s.photo) ? ("center/cover url(" + s.photo + ")") : g(s.uid)) + '">' + (s.photo && /^data:image\/jpeg;base64,/.test(s.photo) ? "" : ini(s.name)) + '</div></div><span>' + esc(s.name) + '</span></div>');
       node.addEventListener("click", function () { markSeen(s.id); node.querySelector(".ring").classList.add("seen"); openStoryView(s, false); });
       bar.appendChild(node);
     });
@@ -587,7 +599,7 @@ initShell();
           if (blocked.has(other) || (ch.doc.metadata && ch.doc.metadata.hasPendingWrites)) return;
           if (ch.type === "modified" && m.lastFrom && m.lastFrom !== UID) maybeIncoming(ch.doc.id, m, other);
           if (ch.type === "added" && !matchWith) { userName(other).then(function (n) { toast("🎉 Naya match: " + n); }); $("chatDot").hidden = false; }
-          else if (ch.type === "modified" && m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) !== lastSeenAt[ch.doc.id] && !(activeChat && activeChat.mid === ch.doc.id)) { userName(other).then(function (n) { toast("💬 " + n + ": " + String(m.lastText).slice(0, 40)); pushLocal(n, String(m.lastText).slice(0, 80)); }); $("chatDot").hidden = false; }
+          else if (ch.type === "modified" && m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) !== lastSeenAt[ch.doc.id] && !(activeChat && activeChat.mid === ch.doc.id)) { userName(other).then(function (n) { E2E.dec(m.lastText).then(function (lt) { toast("💬 " + n + ": " + String(lt).slice(0, 40)); pushLocal(n, String(lt).slice(0, 80)); }); }); $("chatDot").hidden = false; }
         });
       }
       firstMatches = false;
@@ -599,7 +611,7 @@ initShell();
         if (!ty) typingUntil[d.id] = 0;
         typingSeen[d.id] = ty;
         var mySeen = m["seen_" + UID] ? ms(m["seen_" + UID]) : 0, theirSeen = m["seen_" + o] ? ms(m["seen_" + o]) : 0;
-        return { mid: d.id, id: o, last: m.lastText, at: ms(m.lastAt), lastFrom: m.lastFrom, theirSeen: theirSeen, unread: !!(m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) > mySeen) };
+        return { mid: d.id, id: o, last: E2E.peek(m.lastText, function () { renderChats(); }), at: ms(m.lastAt), lastFrom: m.lastFrom, theirSeen: theirSeen, unread: !!(m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) > mySeen) };
       }).filter(function (c) { return !blocked.has(c.id); }).sort(function (a, b) { return b.at - a.at; });
       renderChats(); liveStatus();
     }, function (e) { toast(errMsg(e)); }));
@@ -613,7 +625,7 @@ initShell();
   function liveStatus() {
     var c = curMatch(); if (!c) return;
     var left = (typingUntil[c.mid] || 0) - Date.now(), typing = left > 0;
-    $("convoStatus").textContent = typing ? "typing..." : "";
+    $("convoStatus").textContent = typing ? "typing..." : (activeChat && activeChat.e2e ? "🔒 End-to-end encrypted" : "");
     var body = $("convoBody"), dots = body.querySelector(".typing");
     if (typing && !dots) { body.appendChild(el('<div class="typing"><i></i><i></i><i></i></div>')); body.scrollTop = body.scrollHeight; }
     if (!typing && dots) dots.remove();
@@ -751,12 +763,21 @@ initShell();
         s.forEach(function (d) { var m = snapData(d); addBubble({ mine: m.role === "user", text: m.text, at: ms(m.createdAt) }); saathiHist.push({ role: m.role === "user" ? "user" : "model", text: m.text }); });
       }).catch(function () {});
     } else {
-      msgUnsub = onSnapshot(query(collection(db, "matches", c.mid, "messages"), orderBy("createdAt", "asc"), limit(200)), function (s) {
+      var snapSeq = 0;
+      msgUnsub = onSnapshot(query(collection(db, "matches", c.mid, "messages"), orderBy("createdAt", "asc"), limit(200)), function (s0) {
+        var my = ++snapSeq, jobs = [];
+        s0.forEach(function (d) { var m = snapData(d); if (E2E.isEnc(m.text)) jobs.push(E2E.dec(m.text)); if (m.replyTo && E2E.isEnc(m.replyTo.text)) jobs.push(E2E.dec(m.replyTo.text)); });
+        Promise.all(jobs).then(function () { if (my === snapSeq && activeChat === c) paintMsgs(s0); });
+      }, function (e) { toast(errMsg(e)); });
+      E2E.canEncrypt(c.id).then(function (on) { if (activeChat === c) { var st = $("convoStatus"); if (st && !st.textContent) st.textContent = on ? "🔒 End-to-end encrypted" : ""; c.e2e = on; } });
+      function paintMsgs(s) {
         body.innerHTML = "";
         if (s.empty) { body.appendChild(el('<div class="sys">You matched! Send the first message 👋</div>')); body.appendChild(icebreakers()); }
         var med = { state: "off" }, hist = [], calls = {};
         s.forEach(function (d) {
           var m = snapData(d);
+          if (E2E.isEnc(m.text)) m.text = E2E.peek(m.text);
+          if (m.replyTo && E2E.isEnc(m.replyTo.text)) m.replyTo = Object.assign({}, m.replyTo, { text: E2E.peek(m.replyTo.text) });
           if (m.call) { // call signalling (offer/answer/end) -> ONE compact call-log row per call, never separate bubbles
             var cid = m.call.id, cc = calls[cid];
             if (m.call.k === "offer") { var crow = el('<div class="call-log"></div>'); body.appendChild(crow); calls[cid] = { row: crow, mode: m.call.mode || "call", out: m.from === UID, t0: ms(m.createdAt), ans: 0, end: 0 }; }
@@ -776,7 +797,7 @@ initShell();
         Object.keys(calls).forEach(function (k) { paintCallLog(calls[k]); });
         c.med = med; c.hist = hist; renderMed(); body.scrollTop = body.scrollHeight;
         liveStatus();
-      }, function (e) { toast(errMsg(e)); });
+      }
     }
     $("convo").classList.add("open");
   }
@@ -856,14 +877,26 @@ initShell();
     if (c.ai) { saathiTalk(c, t); return; }
     autoFlag(t, "chat");
     if (SCAM_MONEY.test(t) || PII.test(t)) { if (!window.confirm("⚠️ Safety: paisa, OTP, bank details, phone number ya link bhejna risky ho sakta hai. Pehle bharosa banao. Phir bhi bhejna hai?")) { inp.value = t; return; } }
-    var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
-    var msgData = { from: UID, text: t, createdAt: serverTimestamp() };
-    if (replyDraft) { msgData.replyTo = { id: replyDraft.id, from: replyDraft.from, fromName: replyDraft.fromName || "", text: replyDraft.text }; }
-    cancelReply();
-    b.set(mref, msgData);
-    var upd = { lastText: t, lastAt: serverTimestamp(), lastFrom: UID }; upd["typing_" + UID] = null; typingOn = false; lastTypingSent = 0;
-    b.update(doc(db, "matches", c.mid), upd);
-    b.commit().then(function () { bump("cMsgs"); }).catch(function (e) { toast(e && e.code === "permission-denied" ? "This user is not available" : errMsg(e)); });
+    var rd = replyDraft ? { id: replyDraft.id, from: replyDraft.from, fromName: replyDraft.fromName || "", text: String(replyDraft.text || "").slice(0, 120) } : null;
+    cancelReply(); typingOn = false; lastTypingSent = 0;
+    var plainRd = rd ? Object.assign({}, rd) : null;
+    function put(text, reply) {
+      var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
+      var msgData = { from: UID, text: text, createdAt: serverTimestamp() };
+      if (reply) msgData.replyTo = reply;
+      b.set(mref, msgData);
+      var upd = { lastText: text, lastAt: serverTimestamp(), lastFrom: UID }; upd["typing_" + UID] = null;
+      b.update(doc(db, "matches", c.mid), upd);
+      return b.commit();
+    }
+    Promise.all([E2E.enc(t, c.id), rd ? E2E.enc(rd.text, c.id) : null]).then(function (r) {
+      var reply = rd ? Object.assign({}, rd, { text: r[1] }) : null, wasEnc = r[0] !== t;
+      return put(r[0], reply).catch(function (e) {
+        // Server par purane rules (bina e2e support) abhi lage hon to message atke nahi: ek baar plain bhej do.
+        if (wasEnc && e && e.code === "permission-denied") return put(t, plainRd);
+        throw e;
+      });
+    }).then(function () { bump("cMsgs"); }).catch(function (e) { toast(e && e.code === "permission-denied" ? "This user is not available" : errMsg(e)); });
   }
   $("sendBtn").addEventListener("click", sendMsg);
   $("msgInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendMsg(); });
@@ -1070,7 +1103,7 @@ initShell();
         if (!firstMsg && m.text && !m.call) firstMsg = m;
         if (!firstCall && m.call && m.call.k === "offer") firstCall = m;
       });
-      if (firstMsg) items.push({ at: ms(firstMsg.createdAt), icon: "💬", title: "Pehla message", sub: '"' + String(firstMsg.text).slice(0, 60) + '"' });
+      if (firstMsg) items.push({ at: ms(firstMsg.createdAt), icon: "💬", title: "Pehla message", sub: '"' + String(E2E.peek(firstMsg.text)).slice(0, 60) + '"' });
       if (firstCall) items.push({ at: ms(firstCall.createdAt), icon: "📞", title: "Pehli call", sub: hm(ms(firstCall.createdAt)) });
       if (duetDoc && duetDoc.exists && duetDoc.exists() && duetDoc.data().song) { var dd = duetDoc.data(); items.push({ at: Date.now(), icon: "🎤", title: "Duet Song bana: " + dd.song.title, sub: "Dono ne milkar likha" }); }
       if (fbDoc && fbDoc.exists && fbDoc.exists()) { var fd = fbDoc.data(); if (fd["done_" + UID] && fd["done_" + other]) items.push({ at: Date.now() + 1, icon: "📝", title: "Date feedback exchange hua", sub: "Dono taraf se" }); }
@@ -1737,7 +1770,7 @@ initShell();
     box.appendChild(el('<div><div class="section-title" style="margin-top:14px">Identity verification requests</div><div id="crVerify" class="st-note">Loading…</div></div>'));
     getDocs(query(collection(db, "verifications"), orderBy("createdAt", "desc"), limit(20))).then(function (s) {
       var l = $("crVerify"); l.innerHTML = s.empty ? "No pending requests." : "";
-      s.forEach(function (d) { var r = d.data(), row = el('<div class="cr-row" data-notr style="align-items:center;gap:10px"><div style="width:46px;height:46px;border-radius:10px;background:center/cover url(' + r.photo + ');flex:none"></div><b>' + esc(r.name || d.id) + '</b><button class="btn-grad" style="padding:4px 10px;margin-left:auto">Approve</button><button class="btn-outline" style="padding:4px 10px">Reject</button></div>');
+      s.forEach(function (d) { var r = d.data(), row = el('<div class="cr-row" data-notr style="align-items:center;gap:10px"><div style="width:46px;height:46px;border-radius:10px;background:' + (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(r.photo || '') ? 'center/cover url(' + r.photo + ')' : '#444') + ';flex:none"></div><b>' + esc(r.name || d.id) + '</b><button class="btn-grad" style="padding:4px 10px;margin-left:auto">Approve</button><button class="btn-outline" style="padding:4px 10px">Reject</button></div>');
         row.querySelectorAll("button")[0].addEventListener("click", function () { updateDoc(doc(db, "users", d.id), { verified: true, verifyPending: false }).then(function () { return deleteDoc(doc(db, "verifications", d.id)); }).then(function () { row.remove(); toast("Approved"); }).catch(function (e) { toast(errMsg(e)); }); });
         row.querySelectorAll("button")[1].addEventListener("click", function () { updateDoc(doc(db, "users", d.id), { verified: false, verifyPending: false }).then(function () { return deleteDoc(doc(db, "verifications", d.id)); }).then(function () { row.remove(); toast("Rejected"); }).catch(function (e) { toast(errMsg(e)); }); });
         l.appendChild(row); });

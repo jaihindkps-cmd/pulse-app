@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head><script>try{if((localStorage.pulse_lang||"en")!=="en")document.documentElement.lang="hi"}catch(e){}</script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0E1626">
 <title>Pulse</title>
@@ -22,7 +22,7 @@
     --line: #e6e3ef;
     --fg: #16131f;
     --muted: #6b6578;
-    --faint: #9b94a8;
+    --faint: #6f6880;
     --accent: #D92646;
     --accent-2: #F0405E;
     --accent-3: #18c2a8;
@@ -40,7 +40,7 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #0d0b14; --surface: #16131f; --surface-2: #211c2e; --line: #2b2539;
-      --fg: #f4f1fb; --muted: #a79fb8; --faint: #726a85;
+      --fg: #f4f1fb; --muted: #a79fb8; --faint: #9a92ad;
       --accent: #9b7bff; --accent-2: #ff6ba3; --accent-3: #2ad4ba;
       --shadow: 0 10px 34px rgba(0,0,0,0.5); --shadow-lg: 0 20px 55px rgba(0,0,0,0.6);
       color-scheme: dark;
@@ -48,7 +48,7 @@
   }
   :root[data-theme="dark"] {
     --bg: #0d0b14; --surface: #16131f; --surface-2: #211c2e; --line: #2b2539;
-    --fg: #f4f1fb; --muted: #a79fb8; --faint: #726a85;
+    --fg: #f4f1fb; --muted: #a79fb8; --faint: #9a92ad;
     --accent: #9b7bff; --accent-2: #ff6ba3; --accent-3: #2ad4ba;
     --shadow: 0 10px 34px rgba(0,0,0,0.5); --shadow-lg: 0 20px 55px rgba(0,0,0,0.6);
     color-scheme: dark;
@@ -352,6 +352,7 @@
   #signupOnly[hidden] { display: none; }
   .auth-err { color: var(--accent-2); font-size: 13px; min-height: 18px; font-weight: 600; }
   .tab-dot { position: absolute; top: 2px; right: calc(50% - 20px); width: 10px; height: 10px; border-radius: 50%; background: var(--accent-2); border: 2px solid var(--surface); }
+  .form input:focus-visible, .form select:focus-visible, .form textarea:focus-visible, .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; line-height: 1.6; }
   .swipe-card .about { font-size: 13px; opacity: .9; margin: 0 0 10px; line-height: 1.45; }
@@ -447,7 +448,7 @@
   video::-webkit-media-controls,video::-webkit-media-controls-start-playback-button,video::-webkit-media-controls-overlay-play-button{display:none!important;-webkit-appearance:none}
   .callui.video-on:not(.remote-live) .call-video-wrap{background:transparent}
   .callui.video-on:not(.remote-live) #callLocalVideo{width:96px;height:136px}
-  #callRemoteVideo { width: 100%; height: 100%; object-fit: cover; background: #111; }
+  #callRemoteVideo { width: 100%; height: 100%; object-fit: contain; background: #111; }
   #callLocalVideo { position: absolute; width: 104px; height: 150px; right: 14px; top: 14px; border-radius: 14px; object-fit: cover; background: #222; border: 1.5px solid rgba(255,255,255,.4); z-index: 2; transform: scaleX(-1); }
   .callui.video-on.remote-live .callbox > h3, .callui.video-on.remote-live .callbox > .call-sub, .callui.video-on.remote-live .callbox > .call-enc { position: relative; z-index: 2; text-shadow:0 1px 6px rgba(0,0,0,.6); margin: 0; }
   .callui.video-on .call-actions { position: relative; z-index: 2; background: linear-gradient(0deg, rgba(0,0,0,.6), transparent 85%); padding: 18px 0 22px; }
@@ -776,7 +777,7 @@ body{background:var(--bg)}
 #callRoute .i-ear{display:none}#callRoute[data-k="earpiece"] .i-ear{display:block}#callRoute[data-k="earpiece"] .i-spk{display:none}
 .callui .ptt{position:relative;z-index:3;margin:0 16px 10px;width:auto}
 .callui .call-video-wrap{z-index:0}
-#callRemoteVideo{object-fit:cover;width:100%;height:100%;position:absolute;inset:0}
+#callRemoteVideo{object-fit:contain;width:100%;height:100%;position:absolute;inset:0}
 #callLocalVideo{width:27vw;max-width:130px;height:auto;aspect-ratio:3/4;right:12px;top:calc(var(--sa-top,0px) + 74px);border-radius:16px;border:1.5px solid rgba(255,255,255,.5);box-shadow:0 6px 20px rgba(0,0,0,.45);touch-action:none;z-index:4}
 #callLocalVideo.rear{transform:none}
 .callui.video-on:not(.remote-live) #callLocalVideo{width:27vw;height:auto}
@@ -810,6 +811,14 @@ body{background:var(--bg)}
 .more-sheet button{display:flex;align-items:center;gap:12px;border:none;background:none;padding:12px 14px;border-radius:12px;font:600 15px var(--font-body);color:var(--fg,#111);cursor:pointer;text-align:left}
 .more-sheet button:active{background:rgba(127,127,127,.15)}
 .more-sheet svg{width:22px;height:22px}
+
+/* --- fixes: header overlapped first row (sticky top offset pushed bar over content); chat-row name box --- */
+.topbar{position:relative!important;top:0!important;flex:none}
+.app{padding-top:var(--sa-top)}
+:root:root:root .chat-row .top{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:0!important;box-shadow:none!important}
+.screen{padding-top:10px}
+.chat-row{border-radius:18px;transition:transform .12s,background .15s}.chat-row:active{transform:scale(.985)}
+.tab.active{font-weight:700}
 </style></head><body>
 <div class="app">
   <header class="topbar">
@@ -839,7 +848,7 @@ body{background:var(--bg)}
   <main class="screen" id="screen-discover" hidden>
     <div id="mFilterBox" hidden><button class="btn-outline" id="mFilterBtn" style="width:100%;padding:10px;margin-bottom:8px">🔎 Filters (age, religion, status, city)</button><div class="st-card" id="mFilter" hidden>
       <div class="st-row"><input class="bh-in" id="fAgeMin" type="number" placeholder="Age from" style="margin:0 0 8px"><input class="bh-in" id="fAgeMax" type="number" placeholder="Age to" style="margin:0 0 8px"></div>
-      <input class="bh-in" id="fReligion" placeholder="Religion"><input class="bh-in" id="fCity" placeholder="City"><select class="bh-in" id="fMarital"><option value="">Any marital status</option><option>Never married</option><option>Divorced</option><option>Widowed</option></select>
+      <input class="bh-in" id="fReligion" placeholder="Religion"><input class="bh-in" id="fCity" placeholder="City"><select class="bh-in" id="fMarital" aria-label="Marital status"><option value="">Any marital status</option><option>Never married</option><option>Divorced</option><option>Widowed</option></select>
       <button class="btn-grad" id="fApply" style="width:100%;padding:11px">Apply filters</button></div></div>
     <div class="liked-banner" id="likedBanner" hidden></div>
     <div class="deck-wrap" id="deck"></div>
@@ -862,7 +871,7 @@ body{background:var(--bg)}
     <div id="bhajanPanel" hidden>
       <div class="st-card bh-hero"><div class="om">🕉️</div><h3>Bhajan Room</h3><p class="st-sub">Sing together with 2 to 8 people. Everyone sees the same line live, with diya, flowers and bell.</p>
         <input id="bhName" class="bh-in" maxlength="40" placeholder="Room name (e.g. Evening Aarti)">
-        <select id="bhPick" class="bh-in"></select>
+        <select id="bhPick" aria-label="Choose bhajan" class="bh-in"></select>
         <textarea id="bhOwn" class="bh-in" rows="3" maxlength="1500" placeholder="Your own bhajan (one line per row)" hidden></textarea>
         <button class="btn-grad" id="bhCreate" style="width:100%;padding:13px">Create room</button>
         <div class="bh-or">or</div>
@@ -880,9 +889,9 @@ body{background:var(--bg)}
       <h3>Create a song</h3>
       <p class="st-sub">Type an idea. AI writes the lyrics and the tune is made on your phone. Then sing it in your own voice.</p>
       <textarea id="stPrompt" rows="2" maxlength="300" placeholder="e.g. a memory of old friendship in the rain, or a thank-you note for Dad..."></textarea>
-      <div class="st-row"><select id="stGenre"></select><select id="stMood"><option value="">Mood: let AI choose</option><option value="khushi">Happy</option><option value="udaas">Sad</option><option value="pyaar">Romantic</option><option value="josh">Energetic</option><option value="shaanti">Peaceful</option></select></div>
-      <div class="st-row"><select id="stSinger"><option value="f">Female singer</option><option value="m">Male singer</option></select><select id="stLang"><option value="hi">Lyrics: Hindi</option><option value="en">Lyrics: English</option><option value="hinglish">Lyrics: Hinglish</option></select></div>
-      <div class="st-row"><select id="stVoicePick"><option value="">Auto voice</option></select><button class="btn-outline" id="stTest" type="button">Hear voice</button></div>
+      <div class="st-row"><select id="stGenre" aria-label="Genre"></select><select id="stMood" aria-label="Mood"><option value="">Mood: let AI choose</option><option value="khushi">Happy</option><option value="udaas">Sad</option><option value="pyaar">Romantic</option><option value="josh">Energetic</option><option value="shaanti">Peaceful</option></select></div>
+      <div class="st-row"><select id="stSinger" aria-label="Singer voice"><option value="f">Female singer</option><option value="m">Male singer</option></select><select id="stLang" aria-label="Lyrics language"><option value="hi">Lyrics: Hindi</option><option value="en">Lyrics: English</option><option value="hinglish">Lyrics: Hinglish</option></select></div>
+      <div class="st-row"><select id="stVoicePick" aria-label="Voice"><option value="">Auto voice</option></select><button class="btn-outline" id="stTest" type="button">Hear voice</button></div>
       <button class="btn-grad" id="stMake" style="width:100%;padding:13px">Create song</button>
       <div class="st-note" id="stNote"></div>
     </div>
@@ -1126,5 +1135,5 @@ body{background:var(--bg)}
   <div class="toast" id="toast"></div>
 </div>
 
-<script src="app.js?v=8d48e05597" defer></script>
+<script src="app.js?v=b94724dd0e" defer></script>
 <script>if("serviceWorker" in navigator && location.protocol.indexOf("http")===0){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}</script></body></html>
