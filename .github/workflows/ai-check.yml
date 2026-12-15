@@ -19,6 +19,13 @@ jobs:
         run: |
           gcloud services enable firebasevertexai.googleapis.com generativelanguage.googleapis.com --project "$PID" 2>&1 | tail -5 || true
           gcloud services list --enabled --project "$PID" 2>&1 | grep -Ei "vertexai|generativelanguage|aiplatform" || echo "AI APIs enabled list me nahi"
+      - name: AI Logic config banao (Gemini Developer API, sirf login wale users)
+        env: { PID: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        run: |
+          TOK=$(gcloud auth print-access-token)
+          curl -s -m 40 -X PATCH -H "Authorization: Bearer $TOK" -H "x-goog-user-project: $PID" -H "Content-Type: application/json" \
+            "https://firebasevertexai.googleapis.com/v1beta/projects/$PID/locations/global/config?updateMask=generativeLanguageConfig,trafficFilter.firebaseAuthRequired" \
+            -d '{"generativeLanguageConfig":{},"trafficFilter":{"firebaseAuthRequired":true}}' | head -c 800; echo
       - name: Gemini test call
         env: { PID: "${{ vars.FIREBASE_PROJECT_ID }}" }
         run: |
