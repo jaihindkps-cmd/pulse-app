@@ -6,7 +6,7 @@ import {
   getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove, Timestamp, writeBatch, increment, getCountFromServer,
   persistentLocalCache, persistentSingleTabManager
 } from "firebase/firestore";
-import { initAI, chat as aiChat, json as aiJson, aiWorking, aiState } from "./ai.js";
+import { initAI, chat as aiChat, json as aiJson, aiWorking, aiState, aiErrCode } from "./ai.js";
 import { buildSong, Player, renderWav, GENRES } from "./music.js";
 import { singLine, voiceList, langOf, singerSupported, stopSinging } from "./singer.js";
 import * as Call from "./call.js";
@@ -875,7 +875,7 @@ initShell();
       else { bub.firstChild.nodeValue = part; $("convoBody").scrollTop = 1e9; }
     }).then(function (full) { typing.remove(); $("convoStatus").textContent = "AI online ✦"; if (activeChat === c && !bub) addBubble({ mine: false, text: full, at: Date.now() }); finish(full); })
       .catch(function () {
-        typing.remove(); var r = offlineReply(t); var st = aiState(); $("convoStatus").textContent = st === "denied" ? "AI service not set up yet (owner)" : st === "net" ? "No internet: simple reply" : "AI offline: simple reply";
+        typing.remove(); var r = offlineReply(t); var st = aiState(); $("convoStatus").textContent = (st === "denied" ? "AI service not set up yet" : st === "net" ? "No internet: simple reply" : st === "slow" ? "AI slow: simple reply" : "AI offline: simple reply") + " [" + aiErrCode().slice(0, 48) + "]";
         if (activeChat === c) { if (bub) bub.remove(); addBubble({ mine: false, text: r, at: Date.now() }); } finish(r);
       });
   }

@@ -13,7 +13,8 @@ export function aiWorking() { return good; }
 export function aiState() {
   var m = String((lastError && (lastError.message || lastError.code)) || "").toLowerCase();
   if (!ai) return "off";
-  if (/permission|403|not been used|disabled|api key|blocked|app.?check|unauthor|403|service/.test(m)) return "denied";
+  if (/timeout/.test(m)) return "slow";
+  if (/permission|403|401|not been used|disabled|api key|blocked|app.?check|unauthor|genai|config|service/.test(m)) return "denied";
   if (/network|fetch|offline|failed to|timeout|unavailable/.test(m)) return "net";
   return lastError ? "other" : "ok";
 }
@@ -26,7 +27,9 @@ function model(name, system, json) {
   if (json) cfg.generationConfig.responseMimeType = "application/json";
   return getGenerativeModel(ai, cfg);
 }
-function order() { return good ? [good] : MODELS; }
+function withTimeout(p, ms, label) { return new Promise(function (ok, no) { var t = setTimeout(function () { no(new Error("timeout " + label)); }, ms); p.then(function (v) { clearTimeout(t); ok(v); }, function (e) { clearTimeout(t); no(e); }); }); }
+export function aiErrCode() { return lastError ? String(lastError.code || lastError.message || lastError).replace(/\s+/g, " ") : ""; }
+function order() { return good ? [good] : MODELS.slice(0, 2); }
 
 // history: [{role:"user"|"model", text}]; onPart(textSoFar) streaming ke liye
 export async function chat(system, history, onPart) {
@@ -34,8 +37,13 @@ export async function chat(system, history, onPart) {
   var contents = history.map(function (m) { return { role: m.role, parts: [{ text: m.text }] }; }), err = null;
   for (var name of order()) {
     try {
-      var res = await model(name, system, false).generateContentStream({ contents: contents }), full = "";
-      for await (var ch of res.stream) { full += ch.text(); onPart && onPart(full); }
+      var res = await withTimeout(model(name, system, false).generateContentStream({ contents: contents }), 15000, name), full = "";
+      var it = res.stream[Symbol.asyncIterator]();
+      for (;;) {
+        var nx = await withTimeout(it.next(), full ? 20000 : 15000, name + " stream");
+        if (nx.done) break;
+        full += nx.value.text(); onPart && onPart(full);
+      }
       if (!full.trim()) throw new Error("khaali jawab");
       good = name; lastError = null; return full.trim();
     } catch (e) { err = e; }
@@ -48,7 +56,7 @@ export async function json(system, prompt) {
   var err = null;
   for (var name of order()) {
     try {
-      var r = await model(name, system, true).generateContent({ contents: [{ role: "user", parts: [{ text: prompt }] }] });
+      var r = await withTimeout(model(name, system, true).generateContent({ contents: [{ role: "user", parts: [{ text: prompt }] }] }), 25000, name);
       var t = r.response.text().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
       good = name; lastError = null; return JSON.parse(t);
     } catch (e) { err = e; }
