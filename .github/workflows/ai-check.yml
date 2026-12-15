@@ -1,0 +1,34 @@
+name: AI chalu karo aur jaancho
+on:
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Service account lagao
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          [ -n "$SA" ] || { echo "SA secret nahi"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json"
+      - name: APIs enable karo (Firebase AI Logic + Gemini Developer API)
+        env: { PID: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        run: |
+          gcloud services enable firebasevertexai.googleapis.com generativelanguage.googleapis.com --project "$PID" 2>&1 | tail -5 || true
+          gcloud services list --enabled --project "$PID" 2>&1 | grep -Ei "vertexai|generativelanguage|aiplatform" || echo "AI APIs enabled list me nahi"
+      - name: Gemini test call
+        env: { PID: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        run: |
+          TOK=$(gcloud auth print-access-token)
+          for m in gemini-2.5-flash gemini-2.5-flash-lite gemini-3.8-flash; do
+            echo "== $m"
+            curl -s -m 40 -H "Authorization: Bearer $TOK" -H "x-goog-user-project: $PID" -H "Content-Type: application/json" \
+              "https://firebasevertexai.googleapis.com/v1beta/projects/$PID/models/$m:generateContent" \
+              -d '{"contents":[{"role":"user","parts":[{"text":"Reply with the single word: ready"}]}]}' | head -c 500; echo
+          done
+      - name: Cleanup
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
