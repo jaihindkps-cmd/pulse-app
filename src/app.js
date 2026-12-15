@@ -6,7 +6,7 @@ import {
   getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove, Timestamp, writeBatch, increment, getCountFromServer,
   persistentLocalCache, persistentSingleTabManager
 } from "firebase/firestore";
-import { initAI, chat as aiChat, json as aiJson, aiWorking } from "./ai.js";
+import { initAI, chat as aiChat, json as aiJson, aiWorking, aiState } from "./ai.js";
 import { buildSong, Player, renderWav, GENRES } from "./music.js";
 import { singLine, voiceList, langOf, singerSupported, stopSinging } from "./singer.js";
 import * as Call from "./call.js";
@@ -804,7 +804,7 @@ initShell();
   $("convoBack").addEventListener("click", function () { setTyping(false); cancelReply(); closeMsgActions(); $("convo").classList.remove("open"); closeMsgListener(); activeChat = null; renderChats(); });
 
   var saathiHist = [], fbIdx = 0, saathiBusy = false, saathiVoiceOn = false, recog = null, SR_OK = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-  var SAATHI_SYS = "You are 'Saathi', the Pulse app's AI companion. You are an AI, not a person: never claim to be human, to be a real girlfriend/boyfriend, or to 'feel' emotions; if asked, say plainly that you are an AI. You have two jobs, and you tell which one fits each message: (1) when the user is sharing feelings, venting or chatting, listen and understand first, then ask a gentle question or offer a small suggestion, in short warm natural language, 2-4 sentences, occasionally one emoji; (2) when the user asks a factual, general-knowledge, how-to, or 'Google-type' question, answer it directly, accurately and clearly like a genuinely knowledgeable assistant — don't deflect a plain question back with only emotional listening. If you are not confident of a fact, say so plainly instead of guessing. Use different words each time, don't repeat your previous reply. You are not a doctor/therapist/lawyer; don't give medication, diagnosis or legal advice, and say so if asked. No abuse, violence, hate or adult/sexual content. Never ask for or share phone numbers, addresses or other people's private information. If the user talks about harming themselves, gently tell them to talk to someone close to them or a helpline right away.";
+  var SAATHI_SYS = "You are 'Saathi', the Pulse app's AI companion. You are an AI, not a person: never claim to be human, to be a real girlfriend/boyfriend, or to 'feel' emotions; if asked, say plainly that you are an AI. You have two jobs, and you tell which one fits each message: (1) when the user is sharing feelings, venting or chatting, listen and understand first, then ask a gentle question or offer a small suggestion, in short warm natural language, 2-4 sentences, occasionally one emoji; (2) when the user asks a factual, general-knowledge, how-to, or 'Google-type' question, answer it directly, accurately and completely like a top-tier assistant: lead with the answer, then brief explanation; use short paragraphs, simple bullet points or numbered steps for how-to; give an example when it helps; go deeper when asked; reply in the same language and script the user writes in (Hindi, Hinglish or English). Don't deflect a plain question back with only emotional listening. If you are not confident of a fact, say so plainly instead of guessing. Use different words each time, don't repeat your previous reply. You are not a doctor/therapist/lawyer; don't give medication, diagnosis or legal advice, and say so if asked. No abuse, violence, hate or adult/sexual content. Never ask for or share phone numbers, addresses or other people's private information. If the user talks about harming themselves, gently tell them to talk to someone close to them or a helpline right away.";
   function paintVoiceBtn() { var b = $("saathiVoiceBtn"); if (!b) return; var ico = b.querySelector(".cmi-ico"), lbl = b.querySelector("span:last-child"); if (ico) ico.textContent = saathiVoiceOn ? "🔊" : "🔈"; if (lbl) lbl.textContent = saathiVoiceOn ? "Saathi ki awaaz: ON" : "Saathi ki awaaz: OFF"; b.classList.toggle("voice-on", saathiVoiceOn); }
   function refreshVoiceBtn() { saathiVoiceOn = !!(ME && ME.saathiVoice); paintVoiceBtn(); }
   $("saathiVoiceBtn") && $("saathiVoiceBtn").addEventListener("click", function () {
@@ -842,14 +842,22 @@ initShell();
   }
   var CRISIS = /(suicide|sucide|khudkushi|khud\s*kushi|mar\s*jana|marna\s*chahta|marna\s*chahti|jaan\s*de|jeena\s*nahi|jeene\s*ka\s*mann\s*nahi|zindagi\s*khatam|khud\s*ko\s*(khatam|nuksan|hurt|maar)|end\s*my\s*life|kill\s*myself|self[\s-]*harm)/i;
   var CRISIS_REPLY = "I'm concerned about you, and it matters that you were able to share this. 💜 I'm an AI, and right now you need the support of a real person. Please call someone close to you or go to them right now, and reach out to a helpline in your city. Are you in a safe place right now?";
-  var OFFLINE = [
-    function (t) { return "You said: \"" + t.slice(0, 40) + (t.length > 40 ? "..." : "") + "\". That caught my attention. What feels heaviest about this? 💜"; },
-    function () { return "I hear you. Let's try something small: take 3 deep breaths right now, then tell me what you'd want to fix first. 🌱"; },
-    function () { return "That's okay, there's no rush. Can you tell me about one moment when things felt a little lighter? ✨"; },
-    function () { return "That's a lot to carry. Which part of it is within your control, and which isn't? 🤝"; },
-    function () { return "I'm listening. Could you open up a bit more? Since when has this been feeling this way? 🙂"; }
-  ];
-  function offlineReply(t) { var r = OFFLINE[fbIdx++ % OFFLINE.length](t); return r; }
+  // AI service na mile to bhi Saathi bekar na lage: sawal ke hisaab se alag, kabhi repeat nahi hone wale jawab (kuch jaankari nahi banata).
+  var OFF_USED = {};
+  function offPick(key, arr) { var i = (OFF_USED[key] = ((OFF_USED[key] == null ? -1 : OFF_USED[key]) + 1) % arr.length); return arr[i]; }
+  function offlineReply(t) {
+    var hi = getLang() === "hi", x = String(t || "").trim(), l = x.toLowerCase(), m;
+    m = x.replace(/[,\s]/g, "").match(/^(-?\d+(?:\.\d+)?)([+\-*\/x×÷])(-?\d+(?:\.\d+)?)=?$/);
+    if (m) { var p = parseFloat(m[1]), q = parseFloat(m[3]), o = m[2], v = o === "+" ? p + q : o === "-" ? p - q : (o === "/" || o === "÷") ? (q ? p / q : null) : p * q; if (v != null && isFinite(v)) return x + " = " + (Math.round(v * 1e6) / 1e6); }
+    if (/(time|samay|kitne baje|टाइम|समय|कितने बजे)/i.test(l) && /(what|kya|क्या|kitne|कितने|abhi|अभी|now)/i.test(l)) return (hi ? "अभी समय है " : "It's ") + new Date().toLocaleTimeString(hi ? "hi-IN" : "en-IN", { hour: "2-digit", minute: "2-digit" });
+    if (/(date|tareekh|तारीख|aaj kaun sa din|आज कौन सा दिन|what day)/i.test(l)) return (hi ? "आज की तारीख: " : "Today is ") + new Date().toLocaleDateString(hi ? "hi-IN" : "en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    if (/^(hi|hello|hey|namaste|namaskar|hii+|नमस्ते|हेलो|हाय|हैलो)\b/i.test(l)) return offPick("hi", hi ? ["नमस्ते " + ME.name + " 💜 कैसा चल रहा है आज?", "हाय! बताइए, आज मन में क्या है?", "नमस्ते! मैं सुन रहा हूँ, कहिए।"] : ["Hi " + ME.name + " 💜 How's your day going?", "Hello! What's on your mind today?", "Hey! I'm listening, go ahead."]);
+    if (/(thank|thanks|shukriya|dhanyavaad|शुक्रिया|धन्यवाद)/i.test(l)) return offPick("th", hi ? ["आपका स्वागत है 💜", "कोई बात नहीं, मैं यहीं हूँ।"] : ["You're welcome 💜", "Anytime, I'm here."]);
+    if (/(how are you|kaise ho|kaisi ho|कैसे हो|कैसी हो|aap kaise)/i.test(l)) return offPick("hw", hi ? ["मैं एक AI हूँ, पर आपसे बात करके अच्छा लग रहा है। आप बताइए, कैसे हैं?", "मैं ठीक चल रहा हूँ। आपका दिन कैसा रहा?"] : ["I'm an AI, but I'm glad you're here. How are you doing?", "Doing well, thanks. How has your day been?"]);
+    if (/(sad|upset|stress|anxious|tension|lonely|alone|depress|udaas|उदास|तनाव|अकेला|अकेली|थक|dukhi|दुखी|ghabra|घबरा|pareshan|परेशान|rona|रोना)/i.test(l)) return offPick("sd", hi ? ["यह सुनकर बुरा लगा। आप जो महसूस कर रहे हैं वह सही है। क्या हुआ, थोड़ा बताएँगे?", "मैं यहाँ हूँ। तीन गहरी साँसें लीजिए, फिर बताइए सबसे ज़्यादा क्या परेशान कर रहा है?", "इतना बोझ अकेले उठाना मुश्किल है। किससे बात करने का मन है, या मुझसे ही कह दीजिए?"] : ["I'm sorry you're feeling this way. It's okay to feel it. What happened?", "I'm here. Take three slow breaths, then tell me what's weighing on you most.", "That's a lot to carry alone. Want to talk it through with me?"]);
+    if (/\?|^(what|why|how|who|when|where|kya|kyun|kaise|kaun|kab|kahan|क्या|क्यों|कैसे|कौन|कब|कहाँ)\b/i.test(l)) return offPick("q", hi ? ["इस सवाल का सही जवाब देने के लिए AI सर्विस चाहिए, जो अभी जुड़ी नहीं है (ऐप के मालिक को सेटअप करना है)। तब तक मैं भावनाओं पर बात कर सकता हूँ।", "अभी मेरा AI इंजन चालू नहीं है, इसलिए मैं अंदाज़े से जवाब नहीं दूँगा। थोड़ी देर बाद फिर पूछिए।"] : ["To answer that properly I need the AI service, which isn't connected yet (the app owner has to finish setup). I can still talk things through with you.", "My AI engine isn't switched on right now, so I won't guess. Please ask again later."]);
+    return offPick("g", hi ? ["आपने कहा: \"" + x.slice(0, 40) + (x.length > 40 ? "…" : "") + "\"। इस बारे में थोड़ा और बताइए?", "मैं सुन रहा हूँ। यह कब से चल रहा है?", "समझ रहा हूँ। इसमें सबसे ज़रूरी बात आपके लिए क्या है?", "ठीक है, कोई जल्दी नहीं। एक छोटा क़दम क्या हो सकता है?"] : ["You said: \"" + x.slice(0, 40) + (x.length > 40 ? "…" : "") + "\". Tell me a bit more?", "I'm listening. Since when has it been like this?", "I get it. What matters most to you in this?", "No rush. What's one small step you could take?"]);
+  }
   function saathiTalk(c, t) {
     var col = collection(db, "users", UID, "saathi");
     addBubble({ mine: true, text: t, at: Date.now() });
@@ -867,7 +875,7 @@ initShell();
       else { bub.firstChild.nodeValue = part; $("convoBody").scrollTop = 1e9; }
     }).then(function (full) { typing.remove(); $("convoStatus").textContent = "AI online ✦"; if (activeChat === c && !bub) addBubble({ mine: false, text: full, at: Date.now() }); finish(full); })
       .catch(function () {
-        typing.remove(); var r = offlineReply(t); $("convoStatus").textContent = "AI offline: simple reply";
+        typing.remove(); var r = offlineReply(t); var st = aiState(); $("convoStatus").textContent = st === "denied" ? "AI service not set up yet (owner)" : st === "net" ? "No internet: simple reply" : "AI offline: simple reply";
         if (activeChat === c) { if (bub) bub.remove(); addBubble({ mine: false, text: r, at: Date.now() }); } finish(r);
       });
   }

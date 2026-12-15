@@ -4,14 +4,22 @@ import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
 import { getLang } from "./i18n.js";
 
 var ai = null, good = null, lastError = null;
-var MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"];
+var MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
 
 export function initAI(app) { try { ai = getAI(app, { backend: new GoogleAIBackend() }); } catch (e) { ai = null; lastError = e; } return !!ai; }
 export function aiError() { return lastError; }
 export function aiWorking() { return good; }
+// "denied" = Firebase AI Logic / Gemini API project par chalu nahi (console step), "net" = internet, "other" = baaki.
+export function aiState() {
+  var m = String((lastError && (lastError.message || lastError.code)) || "").toLowerCase();
+  if (!ai) return "off";
+  if (/permission|403|not been used|disabled|api key|blocked|app.?check|unauthor|403|service/.test(m)) return "denied";
+  if (/network|fetch|offline|failed to|timeout|unavailable/.test(m)) return "net";
+  return lastError ? "other" : "ok";
+}
 
 function model(name, system, json) {
-  var cfg = { model: name, generationConfig: { temperature: json ? 1 : 0.85, maxOutputTokens: json ? 2200 : 700 } };
+  var cfg = { model: name, generationConfig: { temperature: json ? 1 : 0.85, maxOutputTokens: json ? 2200 : 2048 } };
   if (system) cfg.systemInstruction = system + (getLang() === "hi"
     ? "\n\nLanguage rule: unless the user clearly writes in another language or script, answer in simple Hindi written in Devanagari (not Roman letters)."
     : "\n\nLanguage rule: unless the user clearly writes in another language or script, answer in simple English (not Hinglish in Roman letters).");
