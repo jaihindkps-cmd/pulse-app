@@ -875,7 +875,7 @@ initShell();
       else { bub.firstChild.nodeValue = part; $("convoBody").scrollTop = 1e9; }
     }).then(function (full) { typing.remove(); $("convoStatus").textContent = "AI online ✦"; if (activeChat === c && !bub) addBubble({ mine: false, text: full, at: Date.now() }); finish(full); })
       .catch(function () {
-        typing.remove(); var r = offlineReply(t); var st = aiState(); $("convoStatus").textContent = (st === "denied" ? "AI service not set up yet" : st === "net" ? "No internet: simple reply" : st === "slow" ? "AI slow: simple reply" : "AI offline: simple reply") + " [" + aiErrCode().slice(0, 48) + "]";
+        typing.remove(); var st = aiState(); var r = offlineReply(t) + "\n\n⚙ AI debug: " + st + " | " + (aiErrCode() || "no error captured").slice(0, 170); $("convoStatus").textContent = (st === "denied" ? "AI service not set up yet" : st === "net" ? "No internet: simple reply" : st === "slow" ? "AI slow: simple reply" : "AI offline: simple reply") + " [" + aiErrCode().slice(0, 48) + "]";
         if (activeChat === c) { if (bub) bub.remove(); addBubble({ mine: false, text: r, at: Date.now() }); } finish(r);
       });
   }
