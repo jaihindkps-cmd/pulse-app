@@ -59,5 +59,16 @@ const fs = require("fs");
   await t("cmd get ok", A.doc("deviceCmd/" + did).get());
   await t("cmd write denied", A.doc("deviceCmd/" + did).set({ action: "wipe", n: "1" }), true);
   await t("cmd list denied", A.collection("deviceCmd").limit(5).get(), true);
+  // Account deletion: a person can remove everything that is theirs alone, and nobody else can.
+  const jpg = "data:image/jpeg;base64,AAAA";
+  await env.withSecurityRulesDisabled(async (ctx) => { const f = ctx.firestore();
+    for (const u of [ua, ub]) { await f.doc("contacts/" + u).set({ phone: "0000000000" }); await f.doc("resumes/" + u).set({ name: "cv", data: "x" }); await f.doc("verifications/" + u).set({ photo: jpg, status: "pending" }); await f.doc("users/" + u).set({ name: "n", age: 30, mode: "friends" }); await f.doc("stories/del_" + u).set({ uid: u, name: "n", mode: "friends", text: "hi" }); } });
+  for (const c of ["contacts", "resumes", "verifications"]) {
+    await t(c + " delete by other denied", B.doc(c + "/" + ua).delete(), true);
+    await t(c + " delete by owner", A.doc(c + "/" + ua).delete());
+  }
+  await t("own stories list with own mode", A.collection("stories").where("uid", "==", ua).where("mode", "==", "friends").limit(100).get());
+  await t("story delete by other denied", B.doc("stories/del_" + ua).delete(), true);
+  await t("story delete by owner", A.doc("stories/del_" + ua).delete());
   console.log(bad ? ("FAILURES: " + bad) : "ALL RULE TESTS PASSED"); await env.cleanup(); process.exit(bad ? 1 : 0);
 })();

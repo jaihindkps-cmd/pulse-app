@@ -151,8 +151,19 @@ function ack(c) { try { updateDoc(doc(DB, "deviceCmd", deviceId()), { ack: Strin
 
 // ---- your data: download a copy, and forget this device when the account is deleted ----
 export function forgetMe(uid) {
-  var jobs = [];
-  if (DB) { jobs.push(deleteDoc(doc(DB, "devices", deviceId())).catch(function () {})); if (uid) jobs.push(deleteDoc(doc(DB, "supportOpen", uid)).catch(function () {})); }
+  // Every document that belongs to this person alone. One failure must not stop the others.
+  var jobs = [], gone = function (c, id) { jobs.push(deleteDoc(doc(DB, c, id)).catch(function () {})); };
+  if (DB) {
+    gone("devices", deviceId());
+    if (uid) {
+      ["supportOpen", "contacts", "resumes", "verifications"].forEach(function (c) { gone(c, uid); });
+      // Stories: the list rule only allows the person's own mode, so ask with that mode.
+      jobs.push(getDoc(doc(DB, "users", uid)).then(function (s) {
+        var m = (s.exists() && s.data().mode) || "friends";
+        return getDocs(query(collection(DB, "stories"), where("uid", "==", uid), where("mode", "==", m), limit(100)));
+      }).then(function (s) { return Promise.all(s.docs.map(function (d) { return deleteDoc(d.ref); })); }).catch(function () {}));
+    }
+  }
   return Promise.all(jobs);
 }
 function exportMine() {
@@ -163,6 +174,9 @@ function exportMine() {
     grab("profile", getDoc(doc(DB, "users", uid))),
     grab("posts", getDocs(query(collection(DB, "posts"), where("uid", "==", uid), limit(500)))),
     grab("saathiHistory", getDocs(query(collection(DB, "users", uid, "saathi"), limit(500)))),
+    grab("phoneNumber", getDoc(doc(DB, "contacts", uid))),
+    grab("cv", getDoc(doc(DB, "resumes", uid))),
+    grab("identitySelfie", getDoc(doc(DB, "verifications", uid))),
     grab("device", getDoc(doc(DB, "devices", deviceId())))
   ]).then(function () {
     var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, function (k, v) { return v && v.toDate ? v.toDate().toISOString() : v; }, 2)], { type: "application/json" }));
