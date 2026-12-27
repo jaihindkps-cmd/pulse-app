@@ -11,7 +11,8 @@ const srv = http.createServer((q, r) => { let p = decodeURIComponent(new URL(q.u
   let b = fs.readFileSync(f); if (p === "/index.html") b = String(b).replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:*"); r.writeHead(200, { "content-type": MIME[path.extname(f)] || "application/octet-stream" }); r.end(b); });
 await new Promise((k) => srv.listen(0, "127.0.0.1", k)); const base = "http://127.0.0.1:" + srv.address().port + "/";
 let bad = 0; const ok = (n, c, x = "") => { console.log((c ? "PASS  " : "FAIL  ") + n + (c ? "" : "  " + String(x).slice(0, 300))); if (!c) bad++; };
-const adm = async (p) => (await fetch(FS + "/v1/projects/" + PID + "/databases/(default)/documents/" + p, { headers: { Authorization: "Bearer owner" } })).json();
+// Emulator ek baar me 150 hi deta hai, isliye list ke saare panne padho; warna "server par nahi mila" jhootha ho sakta hai.
+const adm = async (p) => { let all = null, tok = "", u = p.split("?")[0]; for (;;) { const r = await (await fetch(FS + "/v1/projects/" + PID + "/databases/(default)/documents/" + u + "?pageSize=300" + (tok ? "&pageToken=" + encodeURIComponent(tok) : ""), { headers: { Authorization: "Bearer owner" } })).json(); if (!r.documents) return all || r; all = { documents: (all ? all.documents : []).concat(r.documents) }; tok = r.nextPageToken; if (!tok) return all; } };
 const br = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--disable-features=WebRtcHideLocalIpsWithMdns"] });
 async function user(name, email, gender) {
   const cx = await br.newContext({ viewport: { width: 400, height: 820 }, permissions: ["camera", "microphone"] }), p = await cx.newPage(); p.errs = []; p.nm = name;
