@@ -1,7 +1,9 @@
 // Support Circles, level 2: voice messages in the circle, and private anonymous 1-to-1 talks (text, voice notes, voice call and
 // a masked video call). Nobody sees a name or photo -- only the random alias the circle already uses. Free plan: Firestore
 // carries requests/chat/signalling, and the call itself is WebRTC straight between the two phones.
-import { doc, updateDoc, setDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, limitToLast } from "firebase/firestore";
+import { pacedAdd } from "./vault.js";
+import { doc, updateDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, limitToLast } from "firebase/firestore";
+import { addDoc } from "./commit.js";
 import * as Call from "./call.js";
 import { createMask, maskSupported, MASKS } from "./mask.js";
 import { serviceStart, serviceStop, routeStart, routeStop } from "./audioroute.js";
@@ -176,7 +178,7 @@ export function anonRoomOpen(room, alias, name) {
   if (!C) return; anonRoomClose(); R = { room: room, alias: alias, name: name };
   var head = $("support") && $("support").querySelector(".convo-head"), comp = $("support") && $("support").querySelector(".convo-input");
   if (head && !$("anLock")) { var b = el('<button type="button" id="anLock" class="icon-btn" aria-label="Private talk" style="position:relative;font-size:20px">🔒<small id="anLockN" style="position:absolute;top:-2px;right:-2px;background:#12B886;color:#fff;border-radius:99px;font:700 10px var(--font-body);padding:1px 5px" hidden></small></button>'); head.appendChild(b); b.addEventListener("click", openPanel); }
-  if (comp && !$("anMic")) { var m = el('<button type="button" id="anMic" class="icon-btn" aria-label="Voice message" style="font-size:20px">🎤</button>'), sd = $("supportSend"); comp.insertBefore(m, sd); m.addEventListener("click", function () { var rr = R; if (!rr) return; if (!C.rate("scvoice", 4, 60000)) return; recStart(function (url, dur) { return addDoc(collection(C.db, "circles", rr.room, "msgs"), { from: uid(), alias: rr.alias, text: "🎤 " + T("Voice message", "वॉइस संदेश"), audio: url, dur: dur, createdAt: serverTimestamp() }); }); }); }
+  if (comp && !$("anMic")) { var m = el('<button type="button" id="anMic" class="icon-btn" aria-label="Voice message" style="font-size:20px">🎤</button>'), sd = $("supportSend"); comp.insertBefore(m, sd); m.addEventListener("click", function () { var rr = R; if (!rr) return; if (!C.rate("scvoice", 4, 60000)) return; recStart(function (url, dur) { return pacedAdd(C.db, C.realUid(), "circle", collection(C.db, "circles", rr.room, "msgs"), { from: uid(), alias: rr.alias, text: "🎤 " + T("Voice message", "वॉइस संदेश"), audio: url, dur: dur, createdAt: serverTimestamp() }); }); }); }
   paintCount(); if (P.open) setOpen(true, true);
 }
 export function anonRoomClose() {
@@ -216,7 +218,7 @@ function paintOut() { var b = $("anOut"); if (!b) return; if (!OUT) { b.hidden =
 function ask(toUid) {
   if (!C || OUT || S) return; var o = P.others[toUid]; if (!o) return; if (P.cool[toUid] && Date.now() - P.cool[toUid] < 300000) { C.toast(T("They were not available a moment ago. Try again in a few minutes.", "वे अभी उपलब्ध नहीं थे। कुछ मिनट बाद फिर कोशिश करो।")); return; }
   if (!C.rate("anreq", 4, 60000)) return;
-  addDoc(collection(C.db, "anonReq"), { from: uid(), to: toUid, fromAlias: myAlias(), toAlias: String(o.alias || "").slice(0, 30), room: R ? R.room : "", status: "pending", createdAt: serverTimestamp() }).then(function (r) {
+  pacedAdd(C.db, C.realUid(), "ask", collection(C.db, "anonReq"), { from: uid(), to: toUid, fromAlias: myAlias(), toAlias: String(o.alias || "").slice(0, 30), room: R ? R.room : "", status: "pending", createdAt: serverTimestamp() }).then(function (r) {
     OUT = { id: r.id, to: toUid, alias: String(o.alias || ""), at: Date.now() }; paintPanel(); paintOut();
     OUT.timer = setTimeout(function () { if (OUT && OUT.id === r.id) { C.toast(T("No reply yet — try again later.", "अभी जवाब नहीं आया — बाद में कोशिश करो।")); cancelReq(); } }, 120000);
   }).catch(function (e) { C.toast(C.errMsg(e)); });

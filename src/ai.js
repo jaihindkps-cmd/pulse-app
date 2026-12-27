@@ -10,7 +10,9 @@ var ai = null, good = null, lastError = null;
 var MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]; // dono free tier (billing zaroori nahi)
 
 export function initAI(app, cfg) {
-  ai = null; good = null; var key = cfg && cfg.recaptchaKey; if (!key) return false;
+  ai = null; good = null; var key = cfg && cfg.recaptchaKey;
+  if (cfg && cfg.emu && cfg.emu.ai && location.hostname === "127.0.0.1") { ai = getAI(app, { backend: new GoogleAIBackend() }); return true; } // sirf apne test me
+  if (!key) return false;
   try { initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(key), isTokenAutoRefreshEnabled: true }); ai = getAI(app, { backend: new GoogleAIBackend() }); } catch (e) { ai = null; lastError = e; }
   return !!ai;
 }

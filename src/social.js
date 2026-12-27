@@ -1,6 +1,7 @@
 // Growth features: invite links + share cards, daily song challenge ("Aaj ka star"), group chat and live voice rooms.
 // Everything runs on the free Firebase plan (Firestore + WebRTC between phones). app.js calls initSocial() after login.
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove } from "firebase/firestore";
+import { addDoc } from "./commit.js";
 import * as Call from "./call.js";
 import { serviceStart, serviceStop, routeStart, routeStop } from "./audioroute.js";
 import { getLang } from "./i18n.js";
@@ -252,7 +253,7 @@ function openGroup(gid) {
     var g = gmap(s); G.g = g; var isMember = (g.members || []).indexOf(uid()) >= 0;
     $("soTitle").textContent = (g.emoji || "💬") + " " + g.name;
     if (first || G.member !== isMember) { first = false; G.member = isMember; isMember ? drawGroup() : drawJoin(); }
-    paintGroupHead();
+    paintGroupHead(); if (isMember && G.lock) G.lock();
   }, function () { C.toast(T("Cannot open this group.", "यह ग्रुप नहीं खुल पा रहा।")); }));
 }
 function drawJoin() {
@@ -276,23 +277,30 @@ function paintGroupHead() {
 }
 function drawGroup() {
   var g = G.g, v = view();
-  v.innerHTML = '<div id="gVoice"></div><div class="so-msgs" id="gMsgs"></div><div class="so-comp"><input id="gIn" maxlength="500" placeholder="' + T("Message", "मैसेज") + '"><button class="so-btn" id="gSend" type="button">➤</button></div>';
+  v.innerHTML = '<div id="gVoice"></div><div id="gLock" class="g-lock" aria-live="polite"></div><div class="so-msgs" id="gMsgs"></div><div class="so-comp"><input id="gIn" maxlength="500" placeholder="' + T("Message", "मैसेज") + '"><button class="so-btn" id="gSend" type="button">➤</button></div>';
   var box = $("gMsgs"), shown = {};
   G.unsubs.push(onSnapshot(query(collection(C.db, "groups", g.id, "msgs"), orderBy("createdAt", "desc"), limit(80)), function (s) {
     var arr = s.docs.map(function (d) { var x = d.data({ serverTimestamps: "estimate" }); x.id = d.id; return x; }).reverse();
     var atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80; box.innerHTML = "";
     arr.forEach(function (m) {
       if (C.blocked().has(m.from)) return; var mine = m.from === uid();
-      var d = el('<div class="so-m' + (mine ? " me" : "") + '">' + (mine ? "" : "<small></small>") + '<span></span></div>'); if (!mine) d.querySelector("small").textContent = m.name || "Member"; d.querySelector("span").textContent = m.text; box.appendChild(d);
+      var d = el('<div class="so-m' + (mine ? " me" : "") + '">' + (mine ? "" : "<small></small>") + '<span></span></div>'); if (!mine) d.querySelector("small").textContent = m.name || "Member"; var sp = d.querySelector("span"); if (C.e2e.isGrp(m.text)) { sp.textContent = "…"; C.e2e.decGroup(m.text, m.k, g.id).then(function (t) { sp.textContent = t; if (atEnd) box.scrollTop = box.scrollHeight; }); } else sp.textContent = m.text; box.appendChild(d);
     });
     if (!arr.length) box.innerHTML = '<div class="so-empty">' + T("No messages yet. Say hello 👋", "अभी कोई मैसेज नहीं। नमस्ते बोलो 👋") + '</div>';
     if (atEnd || !G.seen) box.scrollTop = box.scrollHeight; G.seen = true;
   }, function () {}));
+  // Private group: har message sadasyon ke phone par hi khulta hai. Kisi ke paas naya app na ho to saaf dikhta hai ki encryption band hai.
+  function lock() { if (!G || !G.g || !$("gLock")) return Promise.resolve([]); if (G.g.public) { $("gLock").textContent = T("🌐 Public group: not end-to-end encrypted", "🌐 पब्लिक ग्रुप: एंड-टू-एंड एन्क्रिप्टेड नहीं"); return Promise.resolve(null); }
+    return C.e2e.groupReady(G.g.members || []).then(function (miss) { if ($("gLock")) $("gLock").textContent = miss.length ? T("🔓 Not encrypted: ", "🔓 एन्क्रिप्टेड नहीं: ") + miss.length + T(" member(s) must open the new Pulse once", " सदस्य को एक बार नया Pulse खोलना है") : T("🔒 End-to-end encrypted", "🔒 एंड-टू-एंड एन्क्रिप्टेड"); return miss; }); }
+  lock(); G.lock = lock;
+  function post(t) {
+    var base = { from: uid(), name: ((me() && me().name) || "Member").slice(0, 40), createdAt: serverTimestamp() }, col = collection(C.db, "groups", g.id, "msgs");
+    return lock().then(function (miss) { return miss && !miss.length ? C.e2e.encGroup(t, g.id, G.g.members) : { text: t }; }).then(function (x) { return addDoc(col, Object.assign(base, x)).then(function () { return updateDoc(gdoc(g.id), { lastText: x.k ? "🔒" : t.slice(0, 60), lastAt: serverTimestamp(), lastFrom: uid() }); }); });
+  }
   function send() {
     var inp = $("gIn"), t = inp.value.trim().slice(0, 500); if (!t || !C.rate("gmsg", 8, 10000)) return; inp.value = "";
-    addDoc(collection(C.db, "groups", g.id, "msgs"), { from: uid(), name: ((me() && me().name) || "Member").slice(0, 40), text: t, createdAt: serverTimestamp() })
-      .then(function () { return updateDoc(gdoc(g.id), { lastText: t.slice(0, 60), lastAt: serverTimestamp(), lastFrom: uid() }); })
-      .then(function () { var m = /^@(?:saathi|साथी)[\s,:]*(.*)$/i.exec(t); if (!m || !C.askSaathi || !C.rate("atsaathi", 5, 60000)) return; return C.askSaathi(m[1].trim()).then(function (a) { return addDoc(collection(C.db, "groups", g.id, "msgs"), { from: uid(), name: ((me() && me().name) || "Member").slice(0, 40), text: ("✦ Saathi AI: " + a).slice(0, 500), createdAt: serverTimestamp() }); }); }).catch(function (e) { C.toast(C.errMsg(e)); inp.value = t; });
+    post(t)
+      .then(function () { var m = /^@(?:saathi|साथी)[\s,:]*(.*)$/i.exec(t); if (!m || !C.askSaathi || !C.rate("atsaathi", 5, 60000)) return; return C.askSaathi(m[1].trim()).then(function (a) { return post(("✦ Saathi AI: " + a).slice(0, 500)); }); }).catch(function (e) { C.toast(C.errMsg(e)); inp.value = t; });
   }
   $("gSend").addEventListener("click", send); $("gIn").addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
   // who is in the voice room right now

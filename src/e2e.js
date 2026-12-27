@@ -22,6 +22,8 @@ export function isEnc(t) { return typeof t === "string" && t.indexOf(PREFIX) ===
 export function init(deps, myUid, myPk) {
   D = deps; uid = myUid; myPriv = null; myPubB64 = null; peerPk = {}; keyCache = {}; plainCache = {}; pending = {};
   if (!subtle || !uid) { ready = Promise.resolve(false); return ready; }
+  // Naya phone (yahan chaabi nahi, par account ki purani chaabi hai): pehle backup se wapas lane ka mauka do, tabhi nayi banao.
+  if (!ls("pulse_e2e_" + uid) && myPk && deps.recover) { var d0 = Object.assign({}, deps, { recover: null }); ready = deps.recover().catch(function () {}).then(function () { return D === deps ? init(d0, myUid, myPk) : false; }); return ready; }
   var KEY = "pulse_e2e_" + uid;
   ready = (function () {
     var saved = ls(KEY);
@@ -146,4 +148,43 @@ export function peek(t, onDone) {
   if (plainCache[t] !== undefined) return plainCache[t];
   dec(t).then(function () { if (onDone) onDone(); });
   return "🔒 ...";
+}
+
+// ---- Private group: har message ki apni AES chaabi, jo har sadasya ke liye alag se band hoti hai ----
+// "e2g1:<senderPub>:<iv>:<ct>" + k: { uid: "iv:band chaabi" }. AAD me group id hai, isliye message doosre group me chipkaya nahi ja sakta.
+var GP = "e2g1:", gCache = {};
+export function isGrp(t) { return typeof t === "string" && t.indexOf(GP) === 0; }
+export function groupReady(members) {
+  return (ready || Promise.resolve(false)).then(function (ok) { return !ok || !myPriv ? members : Promise.all(members.map(function (u) { return u === uid ? null : peerKey(u).then(function (p) { return p ? null : u; }); })); }).then(function (a) { return a.filter(Boolean); });
+}
+export function encGroup(text, gid, members) {
+  return (ready || Promise.resolve(false)).then(function (ok) {
+    if (!ok || !myPriv) throw new Error("Encryption is not ready. Please reopen the app and try again.");
+    var raw = window.crypto.getRandomValues(new Uint8Array(32)), iv = window.crypto.getRandomValues(new Uint8Array(12)), aad = new TextEncoder().encode("g|" + gid);
+    return subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]).then(function (k) { return subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: aad }, k, new TextEncoder().encode(text)); }).then(function (ct) {
+      return Promise.all(members.map(function (u) {
+        return (u === uid ? Promise.resolve(myPubB64) : peerKey(u)).then(function (pk) { if (!pk) throw new Error("A member has not opened the new Pulse yet"); return aesFor(pk); }).then(function (w) { var i2 = window.crypto.getRandomValues(new Uint8Array(12)); return subtle.encrypt({ name: "AES-GCM", iv: i2, additionalData: aad }, w, raw).then(function (x) { return [u, b64(i2) + ":" + b64(x)]; }); });
+      })).then(function (ks) { var o = {}; ks.forEach(function (x) { o[x[0]] = x[1]; }); return { text: GP + myPubB64 + ":" + b64(iv) + ":" + b64(ct), k: o }; });
+    });
+  });
+}
+export function decGroup(t, k, gid) {
+  if (!isGrp(t)) return Promise.resolve(t); if (gCache[t]) return Promise.resolve(gCache[t]);
+  return (ready || Promise.resolve(false)).then(function (ok) {
+    var p = t.slice(GP.length).split(":"), w = k && k[uid] && k[uid].split(":"), aad = new TextEncoder().encode("g|" + gid); if (!ok || !w || p.length !== 3) return LOCKED;
+    return aesFor(p[0]).then(function (a) { return subtle.decrypt({ name: "AES-GCM", iv: unb64(w[0]), additionalData: aad }, a, unb64(w[1])); }).then(function (raw) { return subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]); })
+      .then(function (c) { return subtle.decrypt({ name: "AES-GCM", iv: unb64(p[1]), additionalData: aad }, c, unb64(p[2])); }).then(function (x) { return (gCache[t] = new TextDecoder().decode(x)); });
+  }).catch(function () { return LOCKED; });
+}
+// ---- Chaabi ka backup: PBKDF2-SHA256 (6 lakh baar) + AES-GCM. Passphrase phone se bahar nahi jaata; bhool gaye to koi nahi khol sakta ----
+var ITER = 600000;
+function passKey(pass, salt, it, use) { return subtle.importKey("raw", new TextEncoder().encode(String(pass).normalize("NFKC")), "PBKDF2", false, ["deriveKey"]).then(function (b) { return subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salt, iterations: it }, b, { name: "AES-GCM", length: 256 }, false, [use]); }); }
+export function weakPass(p) { p = String(p || ""); return p.length < 10 || /^(.)\1+$/.test(p) || /^\d+$/.test(p) || /^(password|pulse|qwerty|12345)/i.test(p); }
+export function makeBackup(pass) {
+  if (weakPass(pass)) return Promise.reject(new Error("Use at least 10 characters, not only numbers"));
+  return (ready || Promise.resolve(false)).then(function () { var j = ls("pulse_e2e_" + uid); if (!j) throw new Error("No key on this phone"); var salt = window.crypto.getRandomValues(new Uint8Array(16)), iv = window.crypto.getRandomValues(new Uint8Array(12));
+    return passKey(pass, salt, ITER, "encrypt").then(function (k) { return subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(j)); }).then(function (ct) { return { v: 1, it: ITER, salt: b64(salt), iv: b64(iv), ct: b64(ct), pub: myPubB64 }; }); });
+}
+export function openBackup(b, pass, forUid) {
+  return passKey(pass, unb64(b.salt), b.it, "decrypt").then(function (k) { return subtle.decrypt({ name: "AES-GCM", iv: unb64(b.iv) }, k, unb64(b.ct)); }).then(function (x) { var s = new TextDecoder().decode(x), j = JSON.parse(s); if (!j.priv || !j.pub) throw new Error("bad backup"); ls("pulse_e2e_" + forUid, s); return true; });
 }

@@ -45,10 +45,10 @@
 | | WhatsApp | Telegram | Instagram | Signal | Pulse आज | Pulse लक्ष्य |
 |---|---|---|---|---|---|---|
 | 1-से-1 E2E | हाँ | सिर्फ़ Secret Chat | जाँचो | हाँ | हाँ (text, photo, voice) | + forward secrecy |
-| Group E2E | हाँ | नहीं | जाँचो | हाँ | नहीं | हाँ (MLS) |
-| Chat में AI | हाँ | जाँचो | हाँ | नहीं | @saathi | + सारांश, अनुवाद |
+| Group E2E | हाँ | नहीं | जाँचो | हाँ | private group का text | हाँ (MLS) |
+| Chat में AI | हाँ | जाँचो | हाँ | नहीं | @saathi, सारांश, अनुवाद | असली फ़ोन पर पक्का |
 | गुमनाम masked video | नहीं | नहीं | नहीं | नहीं | हाँ | असली फ़ोन पर पक्का |
-| App बंद पर notification | हाँ | हाँ | हाँ | हाँ | नहीं | हाँ |
+| App बंद पर notification | हाँ | हाँ | हाँ | हाँ | code तैयार, server बाकी | हाँ |
 
 **B3. Saathi के नियम।** क्रम: संकट की पहचान → फ़ोन के अंदर (`src/brain.js`: हिसाब, तारीख, मेरी chat, नौकरी, app मदद) → online AI → Wikipedia (source के साथ) → "मुझे पक्का नहीं पता"। अंदाज़ा कभी नहीं। Chat के अंदर का text न server पर, न AI को। AI को सिर्फ़ वही जाए जो यूज़र ने Saathi से खुद पूछा। Saathi इंसान होने का दावा न करे, इलाज न बताए, भावनात्मक निर्भरता न बनाए। हर नया feature `src/kb.js` में एक entry के साथ आए। हर गलत जवाब `tests/brain.test.mjs` में नया test बने: Saathi ऐसे ही रोज़ बेहतर होगा।
 
@@ -61,6 +61,23 @@
 6. Saathi: chat का सारांश और अनुवाद, हर बार दोनों की सहमति से।
 7. Crash report (सहमति के साथ, बिना निजी data) और `src/app.js` के टुकड़े।
 8. 10,000 यूज़र से पहले: बाहर की security company से audit, और Blaze plan का खर्च निकालो।
+
+**B4 की हालत, 27 Dec 2026** (✅ test से देखा, 🟡 code तैयार पर मालिक का कदम बाकी, ⬜ नहीं बना)
+
+| | काम | हालत |
+|---|---|---|
+| 1 | बंद app पर notification | 🟡 `server/` और app दोनों तरफ़ code। Cloudflare account और `google-services.json` चाहिए |
+| 2 | TURN का छोटा password | 🟡 उसी server में |
+| 2 | Rate limit, spam रोक | आंशिक: circle और private talk पर rules में ✅, बाकी जगह सिर्फ़ फ़ोन पर |
+| 3 | Edit, सबके लिए delete, गायब होने वाले, forward, खोज | ✅ |
+| 4 | Forward secrecy | ⬜ जाँची हुई library और server चाहिए, खुद गढ़ना मना है (A3) |
+| 5 | Private group encryption, नए फ़ोन पर key backup | ✅ (MLS नहीं) |
+| 5 | Passkey login | ⬜ server चाहिए |
+| 6 | सारांश (फ़ोन के अंदर) | ✅ |
+| 6 | अनुवाद (दोनों की सहमति) | रास्ता test किया ✅, असली जवाब reCAPTCHA key के बाद 🟡 |
+| 7 | Crash report | ✅ |
+| 7 | `app.js` के टुकड़े | आंशिक: नए हिस्से अलग file में, पुरानी file अब भी बड़ी |
+| 8 | बाहर का audit, खर्च का हिसाब | ⬜ पैसे और मालिक का फैसला |
 
 **B5. Brand।** वादा एक लाइन में: "तुम्हारी बात, तुम्हारे हाथ में।" हर दावा वही जो test से साबित हो। Security page पर खुलकर लिखो क्या encrypted है और क्या नहीं। गड़बड़ बताने वाले security शोधकर्ता के लिए संपर्क दो। शुरुआत एक जगह से: एक शहर या college, 100 लोग जो रोज़ आएँ, फिर आगे।
 

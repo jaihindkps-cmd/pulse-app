@@ -4,6 +4,7 @@
 //   activity/{uid}          ginti, last-active (maalik + creator)
 //   anonMap/{aid}, anonId/{uid}  gumnaam id <-> uid (maalik + creator)
 import { doc, getDoc, setDoc, updateDoc, writeBatch, deleteField, serverTimestamp, increment } from "firebase/firestore";
+import { settle } from "./commit.js";
 var DB = null, U = null;
 var COUNTS = ["cPosts", "cMsgs", "cSwipes", "cMatches", "cApps", "cJobs", "cCalls", "cSongs", "cRooms", "cAi", "cStatus", "cDuets", "cFeedback", "cSupport"];
 var OLD = ["trustedContact", "saathiMemory", "circleMembers", "safetyStatus", "safetyStatusAt", "lastSeen"].concat(COUNTS);
@@ -44,3 +45,6 @@ export function anonId(db, uid) {
     return b.commit().then(function () { return aid; });
   });
 }
+
+// Rules ka rate limit: asli likhai aur "abhi" ka nishaan ek hi batch me (firestore.rules > paced)
+export function pacedAdd(db, uid, key, col, data) { var b = writeBatch(db), r = doc(col), l = {}; l[key] = serverTimestamp(); b.set(r, data); b.set(doc(db, "limits", uid), l, { merge: true }); return settle(b.commit(), r); }

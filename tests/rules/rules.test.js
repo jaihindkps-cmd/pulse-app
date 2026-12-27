@@ -7,27 +7,31 @@ const fs = require("fs");
   const ua = "uidAAAAAAAAAAAAAAAAAAAAAAAAA", ub = "uidBBBBBBBBBBBBBBBBBBBBBBBBB", uc = "uidCCCCCCCCCCCCCCCCCCCCCCCCC";
   const A = env.authenticatedContext(ua, { email_verified: true, email: "a@x.com" }).firestore(), B = env.authenticatedContext(ub, { email_verified: true, email: "b@x.com" }).firestore(), Cc = env.authenticatedContext(uc, { email_verified: true, email: "c@x.com" }).firestore();
   let bad = 0; const t = async (name, p, expectFail) => { try { await (expectFail ? assertFails(p) : assertSucceeds(p)); console.log("ok  ", name); } catch (e) { bad++; console.log("FAIL", name, String(e.message).slice(0, 160)); } };
+  const paced = (who, u, key, col, data) => { const b = who.batch(), r = who.collection(col).doc(); b.set(r, data); b.set(who.doc("limits/" + u), { [key]: ts() }, { merge: true }); return b.commit().then(() => r); }, pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const xa = "aidAAAAAAAAAAAAAAAAA1", xb = "aidBBBBBBBBBBBBBBBBB1", xc = "aidCCCCCCCCCCCCCCCCC1";
   await env.withSecurityRulesDisabled(async (ctx) => { const f = ctx.firestore(); for (const [u, n] of [[ua, "a"], [ub, "b"], [uc, "c"]]) await f.doc("users/" + u).set({ name: n, age: 30, gender: "m", mode: "friends", city: "", work: "", about: "" }); });
   for (const [who, u, x] of [[A, ua, xa], [B, ub, xb], [Cc, uc, xc]]) await t("anonymous id banana", (async () => { const b = who.batch(); b.set(who.doc("anonMap/" + x), { uid: u, at: ts() }); b.set(who.doc("anonId/" + u), { aid: x }); await b.commit(); })());
   // room join + messages
-  await t("A text msg", A.collection("circles/general/msgs").add({ from: xa, alias: "Shaant Panchi #1", text: "hello", createdAt: ts() }));
-  await t("A voice msg", A.collection("circles/general/msgs").add({ from: xa, alias: "Shaant Panchi #1", text: "🎤 Voice message", audio: "data:audio/webm;base64," + "A".repeat(100000), dur: 5, createdAt: ts() }));
+  await t("A text msg", paced(A, ua, "circle", "circles/general/msgs", { from: xa, alias: "Shaant Panchi #1", text: "hello", createdAt: ts() }));
+  await pause(2300);
+  await t("A voice msg", paced(A, ua, "circle", "circles/general/msgs", { from: xa, alias: "Shaant Panchi #1", text: "🎤 Voice message", audio: "data:audio/webm;base64," + "A".repeat(100000), dur: 5, createdAt: ts() }));
   await t("B list msgs", B.collection("circles/general/msgs").orderBy("createdAt", "asc").limit(100).get());
-  await t("oversize voice blocked", A.collection("circles/general/msgs").add({ from: xa, alias: "x", text: "v", audio: "A".repeat(300000), createdAt: ts() }), true);
+  await pause(2300);
+  await t("oversize voice blocked", paced(A, ua, "circle", "circles/general/msgs", { from: xa, alias: "x", text: "v", audio: "A".repeat(300000), createdAt: ts() }), true);
   // presence
   await t("A presence on", A.doc("anonOpen/" + xa).set({ alias: "Shaant Panchi #1", topic: "General support", t: ts() }));
   await t("B lists presence", B.collection("anonOpen").limit(80).get());
   await t("B cannot write A presence", B.doc("anonOpen/" + xa).set({ alias: "x", t: ts() }), true);
   await t("A presence off", A.doc("anonOpen/" + xa).delete()); await A.doc("anonOpen/" + xa).set({ alias: "Shaant Panchi #1", topic: "General support", t: ts() });
   // request
-  let rid; await t("B request", B.collection("anonReq").add({ from: xb, to: xa, fromAlias: "Ujala Sitara #3", toAlias: "Shaant Panchi #1", room: "general", status: "pending", createdAt: ts() }).then(r => { rid = r.id; }));
+  let rid; await t("B request", paced(B, ub, "ask", "anonReq", { from: xb, to: xa, fromAlias: "Ujala Sitara #3", toAlias: "Shaant Panchi #1", room: "general", status: "pending", createdAt: ts() }).then(r => { rid = r.id; }));
   await t("A inbound query", A.collection("anonReq").where("to", "==", xa).limit(20).get());
   await t("B outbound query", B.collection("anonReq").where("from", "==", xb).limit(20).get());
   await t("C cannot read others' req", Cc.collection("anonReq").where("to", "==", xa).limit(20).get(), true);
   await t("C cannot get req", Cc.doc("anonReq/" + rid).get(), true);
-  await t("self request blocked", A.collection("anonReq").add({ from: xa, to: xa, fromAlias: "a", toAlias: "a", room: "general", status: "pending", createdAt: ts() }), true);
+  await t("self request blocked", paced(A, ua, "ask", "anonReq", { from: xa, to: xa, fromAlias: "a", toAlias: "a", room: "general", status: "pending", createdAt: ts() }), true);
   await t("msg before accept blocked", B.collection("anonReq/" + rid + "/msgs").add({ from: xb, text: "hi", createdAt: ts() }), true);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await t("requester self-accept denied", B.doc("anonReq/" + rid).update({ status: "accepted", updatedAt: ts() }), true);
   await t("A accept", A.doc("anonReq/" + rid).update({ status: "accepted", updatedAt: ts() }));
   await t("B msg", B.collection("anonReq/" + rid + "/msgs").add({ from: xb, text: "hi", createdAt: ts() }));
@@ -108,6 +112,20 @@ const fs = require("fs");
   await t("saathi msg", A.collection("users/" + ua + "/saathi").add({ role: "assistant", text: "a".repeat(5000), createdAt: ts() }));
   await env.withSecurityRulesDisabled(async (c) => { await c.firestore().doc("users/" + uc).update({ mode: "recruiter" }); });
   let jid; await t("job", Cc.collection("jobs").add({ rid: uc, rname: "c", company: "x", title: "t", field: "IT", city: "", type: "Full-time", exp: 0, salary: "", skills: "", desc: "", status: "open", createdAt: ts() }).then(r => { jid = r.id; })); await t("job close", Cc.doc("jobs/" + jid).update({ status: "closed", rid: uc, title: "t" }));
+  // ---- naye chat features ----
+  const at = (min) => new Date(Date.now() - min * 60000), M = "matches/" + mid + "/messages/";
+  await env.withSecurityRulesDisabled(async (c) => { const f = c.firestore(); await f.doc(M + "new1").set({ from: ua, text: enc, createdAt: at(5) }); await f.doc(M + "old1").set({ from: ua, text: enc, createdAt: at(20) }); await f.doc(M + "vold").set({ from: ua, text: enc, createdAt: at(60 * 50) }); await f.doc(M + "ph1").set({ from: ua, text: "Photo", img: jpg, createdAt: at(5) }); await f.doc(M + "gone").set({ from: ua, text: enc, createdAt: at(99), exp: at(1) }); await f.doc(M + "stay").set({ from: ua, text: enc, createdAt: at(1), exp: at(-60) }); });
+  await t("edit in 15 min", A.doc(M + "new1").update({ text: enc, editedAt: ts() })); await t("edit after 15 min denied", A.doc(M + "old1").update({ text: enc, editedAt: ts() }), true); await t("edit without mark denied", A.doc(M + "new1").update({ text: enc + "A" }), true); await t("edit encrypted to plain denied", A.doc(M + "new1").update({ text: "plain", editedAt: ts() }), true); await t("edit other's denied", B.doc(M + "new1").update({ text: enc + "A", editedAt: ts() }), true);
+  const gone = async (who, id, u) => { const s = await who.doc(M + id).get(); const o = s.data(); return who.doc(M + id).set(Object.assign({ from: u || o.from, createdAt: o.createdAt, text: "deleted", del: true }, o.exp ? { exp: o.exp } : {})); };
+  await t("delete for everyone", gone(A, "ph1")); await t("delete other's denied", gone(B, "new1"), true); await t("delete after 48h denied", gone(A, "vold"), true); await t("expired message cleaned by either", B.doc(M + "gone").delete()); await t("early delete denied", B.doc(M + "stay").delete(), true); await t("plain delete denied", A.doc(M + "new1").delete(), true);
+  await t("timer on", A.doc("matches/" + mid).update({ ttl: 86400, ttlBy: ua })); await t("odd timer denied", A.doc("matches/" + mid).update({ ttl: 5, ttlBy: ua }), true); await t("timer in other's name denied", A.doc("matches/" + mid).update({ ttl: 604800, ttlBy: ub }), true); await t("message with timer", say(A, ua, { text: enc, exp: new Date(Date.now() + 864e5) }, "⏳")); await t("timer 1 year denied", say(A, ua, { text: enc, exp: new Date(Date.now() + 365 * 864e5) }, "⏳"), true); await t("forwarded", say(A, ua, { text: enc, fwd: true }));
+  await t("AI consent own", A.doc("matches/" + mid).update({ ["aiOk_" + ua]: true })); await t("AI consent for other denied", A.doc("matches/" + mid).update({ ["aiOk_" + ub]: true }), true);
+  let pg; await t("private group", A.collection("groups").add({ name: "p", desc: "", emoji: "💜", host: ua, members: [ua], public: false, createdAt: ts(), lastAt: ts(), lastText: "" }).then(r => { pg = r.id; })); await B.doc("groups/" + pg).update({ members: F.arrayUnion(ub) });
+  const gm = (k, x) => A.collection("groups/" + pg + "/msgs").add({ from: ua, name: "n", text: x || "e2g1:AA=:BB=:" + "C".repeat(2000), createdAt: ts(), k }); await t("group encrypted msg", gm({ [ua]: "a:b", [ub]: "a:b" })); await t("group key for outsider denied", gm({ [ua]: "a:b", [uc]: "a:b" }), true); await t("fake group cipher denied", gm({ [ua]: "a:b" }, "plain text"), true);
+  const kb = { v: 1, it: 600000, salt: "a", iv: "b", ct: "c", pub: "d", at: ts() }; await t("key backup", A.doc("users/" + ua + "/private/key").set(kb)); await t("key backup by other denied", B.doc("users/" + ua + "/private/key").get(), true); await t("weak key backup denied", A.doc("users/" + ua + "/private/key").set(Object.assign({}, kb, { it: 1000 })), true);
+  await t("crash report", A.collection("crashes").add({ msg: "m", stack: "s", ver: "v", ua: "u", lang: "hi", at: ts() })); await t("crash with uid denied", A.collection("crashes").add({ msg: "m", uid: ua, at: ts() }), true); await t("crash list denied", A.collection("crashes").limit(1).get(), true);
+  await t("push token own", A.doc("push/" + ua).set({ tokens: F.arrayUnion("T"), at: ts() }, { merge: true })); await t("push token other denied", B.doc("push/" + ua).get(), true);
+  const ask = (o) => Object.assign({ from: xc, to: xa, fromAlias: "c", toAlias: "a", room: "general", status: "pending", createdAt: ts() }, o); await t("ask without pacing denied", Cc.collection("anonReq").add(ask()), true); await t("ask", paced(Cc, uc, "ask", "anonReq", ask())); await t("fresh pacing clock can not be deleted", Cc.doc("limits/" + uc).delete(), true); await t("ask spam denied", paced(Cc, uc, "ask", "anonReq", ask()), true); await t("clock rollback denied", Cc.doc("limits/" + uc).set({ ask: at(99) }, { merge: true }), true); await t("clock delete denied", Cc.doc("limits/" + uc).delete(), true); await t("clock field drop denied", Cc.doc("limits/" + uc).set({ circle: ts() }), true);
   // Creator: email code me nahi, sirf hash. Koi aur email admin nahi ban sakta.
   const X = env.authenticatedContext("xx", { email_verified: true, email: "someone@else.com" }).firestore(); await t("random email is not admin", X.collection("reports").limit(1).get(), true);
   console.log(bad ? ("FAILURES: " + bad) : "ALL RULE TESTS PASSED"); await env.cleanup(); process.exit(bad ? 1 : 0);

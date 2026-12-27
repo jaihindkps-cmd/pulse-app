@@ -1,7 +1,7 @@
 name: Rules tests (Firestore security rules)
 on:
   push:
-    paths: ["firestore.rules", "firebase.test.json", "src/**", "public/**", "tests/**", ".github/workflows/rules-test.yml"]
+    paths: ["firestore.rules", "firebase.test.json", "src/**", "public/**", "tests/**", "server/**", ".github/workflows/rules-test.yml"]
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }

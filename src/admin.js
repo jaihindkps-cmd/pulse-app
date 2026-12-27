@@ -12,7 +12,7 @@ fetch("/firebase-config.json").then(function (r) { return r.json(); }).then(func
     load();
   });
   var tab = "reports";
-  function tabs() { return '<p><button data-tab="reports">Reports</button> <button data-tab="devices">Devices</button></p>'; }
+  function tabs() { return '<p><button data-tab="reports">Reports</button> <button data-tab="devices">Devices</button> <button data-tab="crashes">Crashes</button></p>'; }
   function loadDevices() {
     root.innerHTML = "Loading…";
     getDocs(query(collection(db, "devices"), orderBy("last", "desc"), limit(100))).then(function (s) {
@@ -26,8 +26,15 @@ fetch("/firebase-config.json").then(function (r) { return r.json(); }).then(func
       bind();
     }).catch(function () { root.innerHTML = "<p>Not allowed. Sign in with the owner account.</p>" + out(); bind(); });
   }
+  function loadCrashes() {
+    root.innerHTML = "Loading…";
+    getDocs(query(collection(db, "crashes"), orderBy("at", "desc"), limit(100))).then(function (s) {
+      var by = {}; s.docs.forEach(function (d) { var r = d.data(), k = r.msg + "|" + r.ver; (by[k] = by[k] || { r: r, n: 0 }).n++; });
+      root.innerHTML = out() + tabs() + (s.empty ? "<p>No crashes.</p>" : Object.keys(by).map(function (k) { var r = by[k].r; return '<div class="c"><b>' + by[k].n + "× " + esc(r.msg) + "</b><br><small>v" + esc(r.ver) + " · " + esc(r.ua) + "</small><pre>" + esc(r.stack) + "</pre></div>"; }).join("")); bind();
+    }).catch(function () { root.innerHTML = "<p>Not allowed. Sign in with the owner account.</p>" + out(); bind(); });
+  }
   function load() {
-    if (tab === "devices") return loadDevices();
+    if (tab === "devices") return loadDevices(); if (tab === "crashes") return loadCrashes();
     root.innerHTML = "Loading…";
     getDocs(query(collection(db, "reports"), orderBy("createdAt", "desc"), limit(50))).then(function (s) {
       if (s.empty) { root.innerHTML = out() + tabs() + "<p>No reports.</p>"; bind(); return; }
