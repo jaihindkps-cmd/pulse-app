@@ -21,7 +21,7 @@ fetch("/firebase-config.json").then(function (r) { return r.json(); }).then(func
       root.innerHTML = out() + tabs() + "<p>" + rows.length + " devices</p>" + rows.map(function (x) {
         var r = x.r, t = r.last && r.last.toDate ? r.last.toDate().toLocaleString() : "";
         return '<div class="c"><b>' + esc(x.name || "(no name)") + '</b> <small>' + esc(r.app) + " v" + esc(r.ver) + " · " + esc(r.tz) + " · " + esc(r.lang) + '</small><br><small>last seen ' + esc(t) + '</small><br><small>user <code>' + esc(r.uid) + '</code></small><br><small>' + esc(r.ua) + '</small><br>' +
-          ["lock", "wipe", "remove", "allow"].map(function (a) { return '<button data-cmd="' + a + '" data-dev="' + esc(x.id) + '">' + ({ lock: "Lock", wipe: "Wipe data", remove: "Remove app", allow: "Unlock" })[a] + '</button>'; }).join(" ") + '</div>';
+          ["lock", "wipe", "remove", "allow"].map(function (a) { return '<button data-cmd="' + a + '" data-dev="' + esc(String(x.id).split("_")[0]) + '">' + ({ lock: "Lock", wipe: "Wipe data", remove: "Remove app", allow: "Unlock" })[a] + '</button>'; }).join(" ") + '</div>';
       }).join("");
       bind();
     }).catch(function () { root.innerHTML = "<p>Not allowed. Sign in with the owner account.</p>" + out(); bind(); });
@@ -42,7 +42,9 @@ fetch("/firebase-config.json").then(function (r) { return r.json(); }).then(func
   function out() { return '<p><button id="so">Sign out</button></p>'; }
   function bind() {
     var so = document.getElementById("so"); if (so) so.onclick = function () { signOut(auth); };
-    root.querySelectorAll("[data-ban]").forEach(function (b) { b.onclick = function () { var u = b.dataset.ban; if (!u || !confirm("Ban " + u + "?")) return; setDoc(doc(db, "bans", u), { at: serverTimestamp() }).then(function () { b.textContent = "Banned"; b.disabled = true; }).catch(function (e) { alert(e.message); }); }; });
+    root.querySelectorAll("[data-ban]").forEach(function (b) { b.onclick = function () { var u = b.dataset.ban; if (!u || !confirm("Ban " + u + "?")) return;
+      // Gumnaam hisse ki report me aid hota hai: sirf creator use asli account me badal sakta hai.
+      getDoc(doc(db, "anonMap", u)).then(function (m) { return m.exists() ? m.data().uid : u; }, function () { return u; }).then(function (u) { return setDoc(doc(db, "bans", u), { at: serverTimestamp() }).then(function () { b.textContent = "Banned"; b.disabled = true; }); }).catch(function (e) { alert(e.message); }); }; });
     root.querySelectorAll("[data-tab]").forEach(function (b) { b.onclick = function () { tab = b.dataset.tab; load(); }; });
     root.querySelectorAll("[data-cmd]").forEach(function (b) { b.onclick = function () { var a = b.dataset.cmd, d = b.dataset.dev; var msg = { lock: "Lock Pulse on this device?", wipe: "Erase Pulse data on this device and sign it out?", remove: "Erase data and ask Android to uninstall Pulse (the user still taps OK)?", allow: "Unlock this device?" }[a]; if (!confirm(msg)) return; setDoc(doc(db, "deviceCmd", d), { action: a, n: Math.random().toString(36).slice(2) + Date.now().toString(36), t: serverTimestamp() }).then(function () { b.textContent = "Sent ✓"; }).catch(function (e) { alert(e.message); }); }; });
     root.querySelectorAll("[data-del]").forEach(function (b) { b.onclick = function () { deleteDoc(doc(db, "reports", b.dataset.del)).then(load).catch(function (e) { alert(e.message); }); }; });

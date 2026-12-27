@@ -1,7 +1,7 @@
 // Support Circles, level 2: voice messages in the circle, and private anonymous 1-to-1 talks (text, voice notes, voice call and
 // a masked video call). Nobody sees a name or photo -- only the random alias the circle already uses. Free plan: Firestore
 // carries requests/chat/signalling, and the call itself is WebRTC straight between the two phones.
-import { doc, updateDoc, setDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp } from "firebase/firestore";
+import { doc, updateDoc, setDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, limitToLast } from "firebase/firestore";
 import * as Call from "./call.js";
 import { createMask, maskSupported, MASKS } from "./mask.js";
 import { serviceStart, serviceStop, routeStart, routeStop } from "./audioroute.js";
@@ -88,7 +88,7 @@ function consent(go) {
     li("🎭", T("Video: a mask covers your eyes and nose on your phone BEFORE anything is sent. If your face can’t be found, the picture is hidden. You can also disguise your voice.", "वीडियो: कुछ भी भेजने से पहले तुम्हारे फ़ोन पर ही आँखों और नाक पर मास्क लगता है। चेहरा न मिले तो तस्वीर छुप जाती है। आवाज़ भी बदल सकते हो।")) +
     li("🛰️", T("Hidden network address: calls go through a relay, so the other person cannot see your IP address (you can switch this off in the ⋯ menu).", "छुपा नेटवर्क पता: कॉल रिले से जाती है, इसलिए दूसरे को तुम्हारा IP एड्रेस नहीं दिखता (⋯ मेनू में बंद कर सकते हो)।")) +
     li("🧹", T("Not recorded: Pulse does not record calls. Calls are encrypted between the two phones. Chat and voice notes are erased when the talk ends.", "रिकॉर्ड नहीं: Pulse कॉल रिकॉर्ड नहीं करता। कॉल दोनों फ़ोन के बीच एन्क्रिप्टेड रहती है। बातचीत खत्म होते ही चैट और वॉइस नोट मिट जाते हैं।")) +
-    li("🛡️", T("Safety: Pulse keeps only a technical ID, used to stop abuse and review reports. No harassment, hate, sexual or illegal content. 18+ only. Reported accounts can be banned.", "सुरक्षा: Pulse सिर्फ़ एक तकनीकी ID रखता है, जो दुरुपयोग रोकने और रिपोर्ट देखने के लिए है। उत्पीड़न, नफ़रत, यौन या गैरकानूनी सामग्री मना है। सिर्फ़ 18+। रिपोर्ट होने पर अकाउंट बैन हो सकता है।")) +
+    li("🛡️", T("Safety: Other members can never link you to your account. Only the Pulse owner can, and only to stop abuse and review reports. No harassment, hate, sexual or illegal content. 18+ only. Reported accounts can be banned.", "सुरक्षा: Pulse सिर्फ़ एक तकनीकी ID रखता है, जो दुरुपयोग रोकने और रिपोर्ट देखने के लिए है। उत्पीड़न, नफ़रत, यौन या गैरकानूनी सामग्री मना है। सिर्फ़ 18+। रिपोर्ट होने पर अकाउंट बैन हो सकता है।")) +
     li("⚠️", T("No system is perfect: you can still be recognised if you say your name, show your surroundings, or the other person knows your voice. Never share real details. Don’t screen-record or share what others say.", "कोई भी सिस्टम 100% परफ़ेक्ट नहीं: अपना नाम बताने, आसपास दिखाने या आवाज़ पहचाने जाने पर पहचान हो सकती है। असली जानकारी मत दो। स्क्रीन-रिकॉर्ड या दूसरों की बात शेयर मत करो।")) +
     li("💜", T("This is peer support, not medical or legal advice. In a crisis call Tele-MANAS 14416 or emergency 112.", "यह आपसी सहारा है, मेडिकल या कानूनी सलाह नहीं। संकट में Tele-MANAS 14416 या आपातकाल 112 पर कॉल करो।")) +
     '</ul><div class="an-r2"><button type="button" class="an-btn alt" id="anTermsNo">' + esc(T("Not now", "अभी नहीं")) + '</button><button type="button" class="an-btn" id="anTermsOk">' + esc(T("I understand and agree", "मैं समझता/समझती हूँ और सहमत हूँ")) + '</button></div></div>';
@@ -110,7 +110,7 @@ function shell() {
     '<div class="an-msgs" id="anSMsgs"></div>' +
     '<div class="an-comp"><button type="button" class="an-ic" id="anSMic" aria-label="Voice message">🎤</button><input id="anSInput" maxlength="500" autocomplete="off" placeholder="' + esc(T("Write anonymously…", "गुमनाम होकर लिखो…")) + '"><button type="button" class="an-ic go" id="anSSend" aria-label="Send">➤</button></div>' +
     '<div id="anCall" hidden><video id="anRemote" autoplay playsinline></video><div id="anOrb"><div class="o">💜</div><div id="anOrbT" style="font-size:15px;opacity:.9"></div><button type="button" class="an-btn" id="anOrbVid">📹 ' + esc(T("Switch to video (masked)", "वीडियो पर जाओ (मास्क के साथ)")) + '</button></div>' +
-    '<div class="top"><b id="anCName"></b><span id="anCSub"></span><small style="display:block;opacity:.8;font-size:11px;margin-top:2px">🔒 ' + esc(T("Anonymous — nobody can find out who you are. Your privacy matters to us.", "गुमनाम — कोई नहीं जान सकता कि तुम कौन हो। तुम्हारी प्राइवेसी हमारे लिए ज़रूरी है।")) + '</small></div><video id="anSelf" autoplay playsinline muted hidden></video><div class="hint" id="anHint" hidden></div>' +
+    '<div class="top"><b id="anCName"></b><span id="anCSub"></span><small style="display:block;opacity:.8;font-size:11px;margin-top:2px">🔒 ' + esc(T("Anonymous — the other person cannot see your profile or account.", "गुमनाम — दूसरे को तुम्हारी प्रोफ़ाइल या अकाउंट नहीं दिखता।")) + '</small></div><video id="anSelf" autoplay playsinline muted hidden></video><div class="hint" id="anHint" hidden></div>' +
     '<div id="anTray" hidden></div><div id="anCtl"><button type="button" id="anMute" aria-label="Mute">🎙️</button><button type="button" id="anVoiceBtn" aria-label="Voice disguise">🗣️</button><button type="button" id="anMaskBtn" aria-label="Mask">🎭</button><button type="button" id="anVidBtn" aria-label="Video">📹</button><button type="button" class="end" id="anEnd" aria-label="End call">✕</button></div></div>' +
     '<div id="anAsk" hidden><div style="font-size:54px">📞</div><div id="anAskT" style="font-size:17px;font-weight:700"></div><div id="anAskS" style="font-size:13px;opacity:.8;max-width:280px"></div><div style="display:flex;gap:12px"><button type="button" class="an-btn red" id="anAskNo">' + esc(T("Decline", "मना करो")) + '</button><button type="button" class="an-btn" id="anAskYes">' + esc(T("Accept", "स्वीकारो")) + '</button></div></div>' +
     '</div>'));
@@ -176,7 +176,7 @@ export function anonRoomOpen(room, alias, name) {
   if (!C) return; anonRoomClose(); R = { room: room, alias: alias, name: name };
   var head = $("support") && $("support").querySelector(".convo-head"), comp = $("support") && $("support").querySelector(".convo-input");
   if (head && !$("anLock")) { var b = el('<button type="button" id="anLock" class="icon-btn" aria-label="Private talk" style="position:relative;font-size:20px">🔒<small id="anLockN" style="position:absolute;top:-2px;right:-2px;background:#12B886;color:#fff;border-radius:99px;font:700 10px var(--font-body);padding:1px 5px" hidden></small></button>'); head.appendChild(b); b.addEventListener("click", openPanel); }
-  if (comp && !$("anMic")) { var m = el('<button type="button" id="anMic" class="icon-btn" aria-label="Voice message" style="font-size:20px">🎤</button>'), sd = $("supportSend"); comp.insertBefore(m, sd); m.addEventListener("click", function () { var rr = R; if (!rr) return; if (!C.rate("scvoice", 4, 60000)) return; recStart(function (url, dur) { return addDoc(collection(C.db, "supportRooms", rr.room, "msgs"), { from: uid(), alias: rr.alias, text: "🎤 " + T("Voice message", "वॉइस संदेश"), audio: url, dur: dur, createdAt: serverTimestamp() }); }); }); }
+  if (comp && !$("anMic")) { var m = el('<button type="button" id="anMic" class="icon-btn" aria-label="Voice message" style="font-size:20px">🎤</button>'), sd = $("supportSend"); comp.insertBefore(m, sd); m.addEventListener("click", function () { var rr = R; if (!rr) return; if (!C.rate("scvoice", 4, 60000)) return; recStart(function (url, dur) { return addDoc(collection(C.db, "circles", rr.room, "msgs"), { from: uid(), alias: rr.alias, text: "🎤 " + T("Voice message", "वॉइस संदेश"), audio: url, dur: dur, createdAt: serverTimestamp() }); }); }); }
   paintCount(); if (P.open) setOpen(true, true);
 }
 export function anonRoomClose() {
@@ -190,7 +190,7 @@ function paintCount() {
 }
 function myAlias() { return C.alias("private"); }
 function setOpen(on, quiet) {
-  if (!C) return; P.open = on; var ref = doc(C.db, "supportOpen", uid()); clearInterval(P.tick); P.tick = null;
+  if (!C) return; P.open = on; var ref = doc(C.db, "anonOpen", uid()); clearInterval(P.tick); P.tick = null;
   if (on) { setDoc(ref, { alias: myAlias(), topic: R ? String(R.name || "").slice(0, 40) : "", t: serverTimestamp() }).catch(function (e) { P.open = false; C.toast(C.errMsg(e)); paintPanel(); }); P.tick = setInterval(function () { if (P.open && C) setDoc(ref, { alias: myAlias(), topic: R ? String(R.name || "").slice(0, 40) : "", t: serverTimestamp() }).catch(function () {}); paintCount(); }, 30000); }
   else deleteDoc(ref).catch(function (e) { C.toast(C.errMsg(e)); });
   if (!quiet) paintPanel();
@@ -216,27 +216,27 @@ function paintOut() { var b = $("anOut"); if (!b) return; if (!OUT) { b.hidden =
 function ask(toUid) {
   if (!C || OUT || S) return; var o = P.others[toUid]; if (!o) return; if (P.cool[toUid] && Date.now() - P.cool[toUid] < 300000) { C.toast(T("They were not available a moment ago. Try again in a few minutes.", "वे अभी उपलब्ध नहीं थे। कुछ मिनट बाद फिर कोशिश करो।")); return; }
   if (!C.rate("anreq", 4, 60000)) return;
-  addDoc(collection(C.db, "supportReq"), { from: uid(), to: toUid, fromAlias: myAlias(), toAlias: String(o.alias || "").slice(0, 30), room: R ? R.room : "", status: "pending", createdAt: serverTimestamp() }).then(function (r) {
+  addDoc(collection(C.db, "anonReq"), { from: uid(), to: toUid, fromAlias: myAlias(), toAlias: String(o.alias || "").slice(0, 30), room: R ? R.room : "", status: "pending", createdAt: serverTimestamp() }).then(function (r) {
     OUT = { id: r.id, to: toUid, alias: String(o.alias || ""), at: Date.now() }; paintPanel(); paintOut();
     OUT.timer = setTimeout(function () { if (OUT && OUT.id === r.id) { C.toast(T("No reply yet — try again later.", "अभी जवाब नहीं आया — बाद में कोशिश करो।")); cancelReq(); } }, 120000);
   }).catch(function (e) { C.toast(C.errMsg(e)); });
 }
-function cancelReq() { if (!OUT) return; var o = OUT; OUT = null; clearTimeout(o.timer); updateDoc(doc(C.db, "supportReq", o.id), { status: "cancelled", updatedAt: serverTimestamp() }).catch(function () {}); paintOut(); paintPanel(); }
+function cancelReq() { if (!OUT) return; var o = OUT; OUT = null; clearTimeout(o.timer); updateDoc(doc(C.db, "anonReq", o.id), { status: "cancelled", updatedAt: serverTimestamp() }).catch(function () {}); paintOut(); paintPanel(); }
 function showIncoming(id, x) {
-  if (INC || S) { updateDoc(doc(C.db, "supportReq", id), { status: "declined", updatedAt: serverTimestamp() }).catch(function () {}); return; }
+  if (INC || S) { updateDoc(doc(C.db, "anonReq", id), { status: "declined", updatedAt: serverTimestamp() }).catch(function () {}); return; }
   INC = { id: id, x: x }; var b = $("anInc");
   b.innerHTML = '<p>🔒 <b>' + esc(x.fromAlias || "Someone") + '</b> ' + esc(T("would like to talk privately and anonymously. Both of you stay hidden.", "प्राइवेट और गुमनाम बात करना चाहते हैं। दोनों छुपे रहोगे।")) + '</p><div class="an-r"><button type="button" class="an-btn alt" id="anIncNo">' + esc(T("Not now", "अभी नहीं")) + '</button><button type="button" class="an-btn" id="anIncYes">' + esc(T("Accept", "स्वीकारो")) + '</button></div>';
   b.hidden = false; notify(); INC.timer = setTimeout(hideIncoming, 115000);
-  $("anIncNo").onclick = function () { var i = INC; hideIncoming(); if (i) updateDoc(doc(C.db, "supportReq", i.id), { status: "declined", updatedAt: serverTimestamp() }).catch(function () {}); };
-  $("anIncYes").onclick = function () { var i = INC; hideIncoming(); if (!i) return; consent(function () { updateDoc(doc(C.db, "supportReq", i.id), { status: "accepted", updatedAt: serverTimestamp() }).then(function () { openSession(i.id, i.x.from, i.x.fromAlias, i.x.toAlias); }).catch(function (e) { C.toast(C.errMsg(e)); }); }); };
+  $("anIncNo").onclick = function () { var i = INC; hideIncoming(); if (i) updateDoc(doc(C.db, "anonReq", i.id), { status: "declined", updatedAt: serverTimestamp() }).catch(function () {}); };
+  $("anIncYes").onclick = function () { var i = INC; hideIncoming(); if (!i) return; consent(function () { updateDoc(doc(C.db, "anonReq", i.id), { status: "accepted", updatedAt: serverTimestamp() }).then(function () { openSession(i.id, i.x.from, i.x.fromAlias, i.x.toAlias); }).catch(function (e) { C.toast(C.errMsg(e)); }); }); };
 }
 function hideIncoming() { if (INC) clearTimeout(INC.timer); INC = null; var b = $("anInc"); if (b) { b.hidden = true; b.innerHTML = ""; } }
-function purgeReq(id) { ["msgs", "sig"].forEach(function (sub) { getDocs(query(collection(C.db, "supportReq", id, sub), limit(100))).then(function (q) { q.docs.forEach(function (d) { deleteDoc(d.ref).catch(function () {}); }); }).catch(function () {}); }); }
+function purgeReq(id) { ["msgs", "sig"].forEach(function (sub) { getDocs(query(collection(C.db, "anonReq", id, sub), limit(100))).then(function (q) { q.docs.forEach(function (d) { deleteDoc(d.ref).catch(function () {}); }); }).catch(function () {}); }); }
 function showResume(id, other, oAlias, myA) {
   if (RES || S || OUT || INC) return; RES = { id: id }; var b = $("anRes");
   b.innerHTML = '<span>🔒 ' + esc(T("Private talk with ", "प्राइवेट बातचीत: ")) + '<b>' + esc(oAlias) + '</b></span><button type="button" class="an-btn alt" id="anResEnd">' + esc(T("End", "खत्म")) + '</button><button type="button" class="an-btn" id="anResGo">' + esc(T("Resume", "फिर शुरू")) + '</button>'; b.hidden = false;
   $("anResGo").onclick = function () { hideResume(); openSession(id, other, oAlias, myA); };
-  $("anResEnd").onclick = function () { hideResume(); updateDoc(doc(C.db, "supportReq", id), { status: "ended", endedBy: uid(), updatedAt: serverTimestamp() }).catch(function () {}); purgeReq(id); };
+  $("anResEnd").onclick = function () { hideResume(); updateDoc(doc(C.db, "anonReq", id), { status: "ended", endedBy: uid(), updatedAt: serverTimestamp() }).catch(function () {}); purgeReq(id); };
 }
 function hideResume() { RES = null; var b = $("anRes"); if (b) { b.hidden = true; b.innerHTML = ""; } }
 function reqChange(ch, inbound) {
@@ -257,13 +257,13 @@ function openSession(rid, other, otherAlias, myAlias) {
   S = { rid: rid, other: other, oAlias: otherAlias || "Someone", alias: myAlias || "Me", unsubs: [], cur: null, nxt: null, offer: null, mutedL: false };
   $("anSName").textContent = S.oAlias; $("anSMsgs").innerHTML = ""; $("anonSess").hidden = false; $("anSInput").value = "";
   paintMaskTray();
-  S.unsubs.push(watch(query(collection(C.db, "supportReq", rid, "msgs"), orderBy("createdAt", "asc"), limit(80)), function (s) {
+  S.unsubs.push(watch(query(collection(C.db, "anonReq", rid, "msgs"), orderBy("createdAt", "asc"), limitToLast(80)), function (s) {
     var box = $("anSMsgs"); if (!box || !S || S.rid !== rid) return; box.innerHTML = '<div class="an-note">' + esc(T("Say hi. Only aliases are visible here. When the talk ends, this chat is erased. If you feel unsafe or in crisis, call Tele-MANAS 14416 (free, India).", "नमस्ते कहो। यहाँ सिर्फ़ alias दिखते हैं। बातचीत खत्म होते ही चैट मिट जाती है। खुद को असुरक्षित या संकट में महसूस करो तो Tele-MANAS 14416 (मुफ़्त, भारत) पर कॉल करो।")) + '</div>';
     S.log = s.docs.map(function (d) { var m = dd(d); return (m.from === uid() ? "me: " : "them: ") + (m.audio ? "[voice note]" : String(m.text || "").slice(0, 160)); }).slice(-12);
     s.docs.forEach(function (d) { var m = dd(d), mine = m.from === uid(), b = el('<div class="an-m ' + (mine ? "me" : "") + '"></div>'); if (m.audio) b.appendChild(playerEl(m.audio, m.dur)); else b.textContent = m.text || ""; box.appendChild(b); });
     box.scrollTop = 1e9;
   }, function (e) { C.toast(C.errMsg(e)); }));
-  S.unsubs.push(watch(query(collection(C.db, "supportReq", rid, "sig"), where("to", "==", uid())), function (s) {
+  S.unsubs.push(watch(query(collection(C.db, "anonReq", rid, "sig"), where("to", "==", uid())), function (s) {
     s.docChanges().forEach(function (ch) { if (ch.type !== "added") return; var x = dd(ch.doc); deleteDoc(ch.doc.ref).catch(function () {}); if (Date.now() - ms(x.createdAt) > 60000 || !S) return; sigIn(x); });
   }, function () {}));
 }
@@ -273,26 +273,26 @@ function sessionSend() {
   var m = C.moderate(t); if (m && m.crisis) { inp.value = ""; $("anSMsgs").appendChild(el('<div class="an-note">' + esc(m.crisis) + '</div>')); $("anSMsgs").scrollTop = 1e9; return; }
   if (m && m.abuse) { C.toast(T("Please keep it respectful.", "कृपया सम्मान से लिखो।")); return; }
   if (!C.rate("anmsg", 10, 10000)) return; inp.value = "";
-  addDoc(collection(C.db, "supportReq", S.rid, "msgs"), { from: uid(), text: t, createdAt: serverTimestamp() }).catch(function (e) { C.toast(C.errMsg(e)); });
+  addDoc(collection(C.db, "anonReq", S.rid, "msgs"), { from: uid(), text: t, createdAt: serverTimestamp() }).catch(function (e) { C.toast(C.errMsg(e)); });
 }
-function sessionSendAudio(url, dur) { if (!S) return; if (!C.rate("anvoice", 4, 60000)) return; return addDoc(collection(C.db, "supportReq", S.rid, "msgs"), { from: uid(), text: "🎤", audio: url, dur: dur, createdAt: serverTimestamp() }); }
+function sessionSendAudio(url, dur) { if (!S) return; if (!C.rate("anvoice", 4, 60000)) return; return addDoc(collection(C.db, "anonReq", S.rid, "msgs"), { from: uid(), text: "🎤", audio: url, dur: dur, createdAt: serverTimestamp() }); }
 function sessionMenu() {
   if (!S) return; var n = $("anInc"); n.innerHTML = '<p>' + esc(T("Private talk options", "प्राइवेट बातचीत के विकल्प")) + '</p><div class="an-r"><button type="button" class="an-btn alt" id="anMenuIp">' + esc((RELAY ? "🛰️ " : "⚠️ ") + T("Hide my IP: ", "IP छुपाओ: ") + (RELAY ? T("On", "चालू") : T("Off", "बंद"))) + '</button><button type="button" class="an-btn alt" id="anMenuBlk">' + esc(T("Block & end", "ब्लॉक करो और खत्म")) + '</button><button type="button" class="an-btn alt" id="anMenuX">' + esc(T("Close", "बंद")) + '</button><button type="button" class="an-btn red" id="anMenuRep">' + esc(T("Report & end", "रिपोर्ट करो और खत्म")) + '</button><button type="button" class="an-btn" id="anMenuEnd">' + esc(T("End talk", "बातचीत खत्म")) + '</button></div>'; n.hidden = false;
   $("anMenuBlk").onclick = function () { n.hidden = true; var s = S; if (!s) return; block(s.other); C.toast(T("Blocked. You will not see each other again.", "ब्लॉक हो गया। आप दोनों दोबारा नहीं दिखोगे।")); sessionEnd(true); }; $("anMenuX").onclick = function () { n.hidden = true; }; $("anMenuIp").onclick = function () { RELAY = !RELAY; try { localStorage.setItem("pulse_relay", RELAY ? "1" : "0"); } catch (e) {} n.hidden = true; C.toast(RELAY ? T("Your IP address is hidden from the other person (next call).", "दूसरे से तुम्हारा IP छुपा रहेगा (अगली कॉल से)।") : T("Calls are now direct — the other person’s phone can see your IP. Use only if calls won’t connect.", "अब कॉल सीधी होगी — दूसरे के फ़ोन को तुम्हारा IP दिख सकता है। सिर्फ़ तब इस्तेमाल करो जब कॉल न जुड़े।")); }; $("anMenuEnd").onclick = function () { n.hidden = true; sessionEnd(true); };
-  $("anMenuRep").onclick = function () { n.hidden = true; var s = S; if (!s) return; addDoc(collection(C.db, "reports"), { from: uid(), against: s.other, reason: "support-private", rid: s.rid, log: (s.log || []).join("\n").slice(0, 3500), createdAt: serverTimestamp() }).catch(function () {}); block(s.other); C.toast(T("Reported and blocked. Thank you for keeping this safe.", "रिपोर्ट और ब्लॉक हो गया। सुरक्षित रखने के लिए शुक्रिया।")); sessionEnd(true); };
+  $("anMenuRep").onclick = function () { n.hidden = true; var s = S; if (!s) return; addDoc(collection(C.db, "reports"), { from: C.realUid(), against: s.other, reason: "support-private", rid: s.rid, log: (s.log || []).join("\n").slice(0, 3500), createdAt: serverTimestamp() }).catch(function () {}); block(s.other); C.toast(T("Reported and blocked. Thank you for keeping this safe.", "रिपोर्ट और ब्लॉक हो गया। सुरक्षित रखने के लिए शुक्रिया।")); sessionEnd(true); };
 }
 function sessionEnd(notify, note) {
   if (!S) return; var s = S; S = null; secureScreen(false); closeCallUi(s); s.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
   $("anonSess").hidden = true; $("anInc").hidden = true;
   if (notify) {
-    updateDoc(doc(C.db, "supportReq", s.rid), { status: "ended", endedBy: uid(), updatedAt: serverTimestamp() }).catch(function () {});
+    updateDoc(doc(C.db, "anonReq", s.rid), { status: "ended", endedBy: uid(), updatedAt: serverTimestamp() }).catch(function () {});
     purgeReq(s.rid);
   }
   if (note) C.toast(note);
 }
 
 // ---------------------------------------------------------------- calls (voice, then masked video)
-function sigOut(kind, extra) { if (!S) return Promise.resolve(); return addDoc(collection(C.db, "supportReq", S.rid, "sig"), Object.assign({ from: uid(), to: S.other, kind: kind, createdAt: serverTimestamp() }, extra || {})); }
+function sigOut(kind, extra) { if (!S) return Promise.resolve(); return addDoc(collection(C.db, "anonReq", S.rid, "sig"), Object.assign({ from: uid(), to: S.other, kind: kind, createdAt: serverTimestamp() }, extra || {})); }
 function media(video) {
   return Call.getMedia(video).then(function (raw) {
     var fx = null; try { fx = disguiseSupported() ? disguise(raw, VFX) : null; } catch (e) { fx = null; }
@@ -404,22 +404,22 @@ function pickBtn() {
   var b = el('<button type="button" id="anPickBtn" class="btn-outline an-pick" style="padding:12px;font-weight:700"></button>'); box.insertBefore(b, tp);
   b.addEventListener("click", function () { $("supportPickUI").hidden = true; openPanel(); }); paintCount();
 }
-function pageHide() { if (C && P.open) { try { deleteDoc(doc(C.db, "supportOpen", uid())).catch(function () {}); } catch (e) {} } }
+function pageHide() { if (C && P.open) { try { deleteDoc(doc(C.db, "anonOpen", uid())).catch(function () {}); } catch (e) {} } }
 export function initAnon(ctx) {
   stopAnon(); C = ctx; css(); shell(); pickBtn(); paintVoiceBtn(); var first = { a: true, b: true };
-  G.unsubs.push(watch(query(collection(C.db, "supportOpen"), limit(80)), function (s) {
+  G.unsubs.push(watch(query(collection(C.db, "anonOpen"), limit(80)), function (s) {
     var o = {}; s.docs.forEach(function (d) { var x = dd(d); if (d.id !== uid() && openFresh(x)) o[d.id] = x; }); P.others = o; paintCount(); paintPanel();
   }, function () {}));
-  G.unsubs.push(watch(query(collection(C.db, "supportReq"), where("to", "==", uid()), limit(20)), function (s) { s.docChanges().forEach(function (ch) { if (ch.type !== "removed") reqChange(ch, true); }); }, function () {}));
-  G.unsubs.push(watch(query(collection(C.db, "supportReq"), where("from", "==", uid()), limit(20)), function (s) { s.docChanges().forEach(function (ch) { if (ch.type !== "removed") reqChange(ch, false); }); }, function () {}));
+  G.unsubs.push(watch(query(collection(C.db, "anonReq"), where("to", "==", uid()), limit(20)), function (s) { s.docChanges().forEach(function (ch) { if (ch.type !== "removed") reqChange(ch, true); }); }, function () {}));
+  G.unsubs.push(watch(query(collection(C.db, "anonReq"), where("from", "==", uid()), limit(20)), function (s) { s.docChanges().forEach(function (ch) { if (ch.type !== "removed") reqChange(ch, false); }); }, function () {}));
   G.fresh = setInterval(paintCount, 20000); window.addEventListener("pagehide", pageHide);
   window.__pulseAnon = { playerEl: playerEl, openPanel: openPanel, state: function () { return S ? { rid: S.rid, cur: S.cur ? { video: S.cur.video, st: S.cur.pc && S.cur.pc.connectionState, mask: S.cur.mask ? S.cur.mask.info() : null, style: S.cur.mask ? S.cur.mask.style() : null, fx: S.cur.fx ? VFX : null } : null } : null; }, open: function () { return P.open; } };
 }
 export function stopAnon() {
-  if (S) sessionEnd(true); anonRoomClose(); cancelReqQuiet(); hideIncoming(); hideResume(); if (C && P.open) { try { deleteDoc(doc(C.db, "supportOpen", uid())).catch(function () {}); } catch (e) {} }
+  if (S) sessionEnd(true); anonRoomClose(); cancelReqQuiet(); hideIncoming(); hideResume(); if (C && P.open) { try { deleteDoc(doc(C.db, "anonOpen", uid())).catch(function () {}); } catch (e) {} }
   P.open = false; P.others = {}; clearInterval(P.tick); clearInterval(G.fresh); window.removeEventListener("pagehide", pageHide);
   G.unsubs.forEach(function (u) { try { u(); } catch (e) {} }); G.unsubs = [];
   if (REC) { REC.cancel = true; try { REC.mr.stop(); } catch (e) {} }
   ["anonUI", "anonSess", "anRec", "anInc", "anOut", "anRes"].forEach(function (i) { var n = $(i); if (n) n.hidden = true; }); C = null;
 }
-function cancelReqQuiet() { if (OUT) { clearTimeout(OUT.timer); try { updateDoc(doc(C.db, "supportReq", OUT.id), { status: "cancelled", updatedAt: serverTimestamp() }).catch(function () {}); } catch (e) {} OUT = null; } }
+function cancelReqQuiet() { if (OUT) { clearTimeout(OUT.timer); try { updateDoc(doc(C.db, "anonReq", OUT.id), { status: "cancelled", updatedAt: serverTimestamp() }).catch(function () {}); } catch (e) {} OUT = null; } }

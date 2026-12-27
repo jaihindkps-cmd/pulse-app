@@ -291,7 +291,8 @@ function drawGroup() {
   function send() {
     var inp = $("gIn"), t = inp.value.trim().slice(0, 500); if (!t || !C.rate("gmsg", 8, 10000)) return; inp.value = "";
     addDoc(collection(C.db, "groups", g.id, "msgs"), { from: uid(), name: ((me() && me().name) || "Member").slice(0, 40), text: t, createdAt: serverTimestamp() })
-      .then(function () { return updateDoc(gdoc(g.id), { lastText: t.slice(0, 60), lastAt: serverTimestamp(), lastFrom: uid() }); }).catch(function (e) { C.toast(C.errMsg(e)); inp.value = t; });
+      .then(function () { return updateDoc(gdoc(g.id), { lastText: t.slice(0, 60), lastAt: serverTimestamp(), lastFrom: uid() }); })
+      .then(function () { var m = /^@(?:saathi|साथी)[\s,:]*(.*)$/i.exec(t); if (!m || !C.askSaathi || !C.rate("atsaathi", 5, 60000)) return; return C.askSaathi(m[1].trim()).then(function (a) { return addDoc(collection(C.db, "groups", g.id, "msgs"), { from: uid(), name: ((me() && me().name) || "Member").slice(0, 40), text: ("✦ Saathi AI: " + a).slice(0, 500), createdAt: serverTimestamp() }); }); }).catch(function (e) { C.toast(C.errMsg(e)); inp.value = t; });
   }
   $("gSend").addEventListener("click", send); $("gIn").addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
   // who is in the voice room right now

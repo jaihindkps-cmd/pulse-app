@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><script>try{if((localStorage.pulse_lang||"en")!=="en")document.documentElement.lang="hi"}catch(e){}</script><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.google.com https://*.wikipedia.org https://api.github.com https://pulse-704e7.web.app; img-src 'self' data: blob: https:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; frame-src https://pulse-704e7.firebaseapp.com https://accounts.google.com https://www.google.com https://recaptcha.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"><script src="boot.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0E1626">
 <title>Pulse</title>
@@ -353,6 +353,8 @@
   .auth-err { color: var(--accent-2); font-size: 13px; min-height: 18px; font-weight: 600; }
   .tab-dot { position: absolute; top: 2px; right: calc(50% - 20px); width: 10px; height: 10px; border-radius: 50%; background: var(--accent-2); border: 2px solid var(--surface); }
   .form input:focus-visible, .form select:focus-visible, .form textarea:focus-visible, .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .sa-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; } .sa-acts button { border: 1px solid var(--line); background: var(--surface); color: var(--accent); border-radius: 99px; padding: 10px 14px; min-height: 44px; font: 600 13px var(--font-body); cursor: pointer; }
+  .bubble { white-space: pre-wrap; }
   button:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; line-height: 1.6; }
   .swipe-card .about { font-size: 13px; opacity: .9; margin: 0 0 10px; line-height: 1.45; }
@@ -985,6 +987,7 @@ body{background:var(--bg)}
       <button class="chat-menu-item" id="duetBtn"><span class="cmi-ico">🎤</span><span>Duet Song banayein</span></button>
       <button class="chat-menu-item" id="tlBtn"><span class="cmi-ico">🕰️</span><span>Hamari yaadon ki timeline</span></button>
       <button class="chat-menu-item" id="saathiVoiceBtn" hidden><span class="cmi-ico">🔈</span><span>Saathi ko bolte sunein</span></button>
+      <button class="chat-menu-item" id="secCodeBtn" hidden><span class="cmi-ico">🔑</span><span>Security code</span></button>
       <button class="chat-menu-item warn" id="moreBtn"><span class="cmi-ico">⚠️</span><span>Block / Report / Safety</span></button>
     </div>
     <div class="med-bar" id="medBar" hidden></div>
@@ -1058,8 +1061,8 @@ body{background:var(--bg)}
   </div>
   <div class="callui" id="callUI" hidden><div class="callbox">
     <div class="call-video-wrap" id="callVideoWrap">
-      <video id="callRemoteVideo" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline disablePictureInPicture oncontextmenu="return false"></video>
-      <video id="callLocalVideo" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline muted disablePictureInPicture oncontextmenu="return false" hidden></video>
+      <video id="callRemoteVideo" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline disablePictureInPicture></video>
+      <video id="callLocalVideo" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline muted disablePictureInPicture hidden></video>
       <div class="call-fxlayer" id="callFxLayer"></div>
       <div class="call-watermark" id="callWatermark"></div>
     </div>
@@ -1081,7 +1084,7 @@ body{background:var(--bg)}
       <button class="cbtn mute" id="callMute" hidden type="button"><i class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zM19 11a7 7 0 0 1-14 0M12 18v3"/><path class="sl" d="M4 4l16 16"/></svg></i><b class="lb">Mute</b></button>
       <button class="cbtn no" id="callEnd" type="button"><i class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" transform="rotate(135 12 12)"/></svg></i><b class="lb">End</b></button>
     </div>
-    <audio id="callAudio" autoplay playsinline controlsList="nodownload" oncontextmenu="return false"></audio></div></div>
+    <audio id="callAudio" autoplay playsinline controlsList="nodownload"></audio></div></div>
   <button class="sos-fab" id="sosFab" title="Hold 2s to send a silent safety alert" aria-label="Safety alert">🛡</button>
   <div class="sos-cancel" id="sosCancel">Sending safety alert in <span id="sosCount">3</span>s<button id="sosCancelBtn" type="button">Cancel</button></div>
   <nav class="tabbar">
@@ -1135,5 +1138,5 @@ body{background:var(--bg)}
   <div class="toast" id="toast"></div>
 </div>
 
-<script src="app.js?v=c2a26a7562" defer></script>
-<script>if("serviceWorker" in navigator && location.protocol.indexOf("http")===0){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}</script></body></html>
+<script src="app.js?v=eeb6057a05" defer></script>
+</body></html>

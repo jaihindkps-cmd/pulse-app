@@ -1,6 +1,14 @@
 {
   "name": "pulse-rules-tests",
   "private": true,
-  "scripts": { "test": "firebase emulators:exec --only firestore --project demo-pulse --config ../../firebase.json \"node rules.test.js\"" },
-  "dependencies": { "@firebase/rules-unit-testing": "^5.0.2", "firebase": "^12.19.0", "firebase-tools": "^15.34.1" }
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-pulse --config ../../firebase.json \"node rules.test.js\"",
+    "attack": "firebase emulators:exec --only firestore --project demo-pulse --config ../../firebase.json \"node attack.test.js\"",
+    "e2e": "firebase emulators:exec --only auth,firestore --project demo-pulse --config ../../firebase.test.json \"node ../e2e/two-users.mjs\""
+  },
+  "dependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^15.34.1"
+  }
 }

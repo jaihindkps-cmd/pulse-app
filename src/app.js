@@ -1,16 +1,18 @@
 // Pulse (Firebase version): Auth + Firestore + Hosting, sab free (Spark) plan par.
 import { initializeApp } from "firebase/app";
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, setPersistence, browserLocalPersistence, GoogleAuthProvider, onAuthStateChanged, signOut, deleteUser, sendEmailVerification, sendPasswordResetEmail } from "firebase/auth";
+import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, setPersistence, browserLocalPersistence, GoogleAuthProvider, onAuthStateChanged, signOut, deleteUser, sendEmailVerification, sendPasswordResetEmail } from "firebase/auth";
 import {
   initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit,
-  getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove, Timestamp, writeBatch, increment, getCountFromServer,
+  getDocs, onSnapshot, serverTimestamp, limitToLast, connectFirestoreEmulator, arrayUnion, arrayRemove, Timestamp, writeBatch, increment, getCountFromServer,
   persistentLocalCache, persistentSingleTabManager
 } from "firebase/firestore";
-import { initAI, chat as aiChat, json as aiJson, aiWorking, aiState, aiErrCode } from "./ai.js";
+import { initAI, chat as aiChat, json as aiJson, aiWorking, aiReady, aiState, aiErrCode } from "./ai.js";
 import { buildSong, Player, renderWav, GENRES } from "./music.js";
 import { singLine, voiceList, langOf, singerSupported, stopSinging } from "./singer.js";
 import * as Call from "./call.js";
 import * as E2E from "./e2e.js";
+import * as Vault from "./vault.js";
+import * as Brain from "./brain.js";
 import { serviceStart, serviceStop, routeAvailable, routeStart, routeList, routeSet, routeStop, startTone, stopTone, chime, secureScreen } from "./audioroute.js";
 import { FILTERS, STICKERS, effectsSupported, createEffects } from "./effects.js";
 import { DHAMS, art as dhamArt, photoOrArt, loadPhotos, daily as dailyDham, kindName, kindSym, loadDeityPhotos } from "./dham.js";
@@ -24,7 +26,12 @@ initShell();
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var root = document.documentElement;
-  var CREATOR_EMAIL = "jaihindkps@gmail.com";
+  // Creator ki pehchaan sirf hash se (repo aur app bundle public hain). Asli rok Firestore rules me hai.
+  var CREATOR_HASH = "e05fed02cb2b8d744aea899fff29fbf52e6de7280c27bd152e943ae9182f604b", isOwner = false;
+  function checkOwner(u) {
+    isOwner = false; if (!u || !u.email || !u.emailVerified || !window.crypto || !crypto.subtle) return Promise.resolve();
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(u.email.toLowerCase())).then(function (h) { isOwner = Array.prototype.map.call(new Uint8Array(h), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("") === CREATOR_HASH; }).catch(function () {});
+  }
   var auth, db, UID = null, ME = null, signingUp = false;
   var unsubs = [], blocked = new Set(), nameCache = {};
 
@@ -184,7 +191,12 @@ initShell();
   });
   $("logoutBtn").addEventListener("click", function () { explicitLogout = true; signOut(auth).then(function () { toast("Logged out"); }); });
 
-  function stopAll() { stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
+  function setupAnon() {
+    var who = UID; return Vault.anonId(db, who).then(function (a) { if (UID !== who) return; AID = a;
+    initAnon({ db: db, uid: function () { return AID; }, realUid: function () { return UID; }, alias: function (r) { return aliasFor(r, AID); }, age: function () { return ME && ME.age; }, toast: toast, errMsg: errMsg, rate: rate, moderate: function (t) { if (CRISIS.test(t)) return { crisis: CRISIS_REPLY }; if (ABUSE.test(t)) return { abuse: true }; return null; } });
+    }).catch(function () {});
+  }
+  function stopAll() { AID = null; saathiHist = []; stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
 
   // ---- start / stop ----
   function start() {
@@ -193,23 +205,23 @@ initShell();
     $("pName").innerHTML = esc(ME.name) + creatorBadge(ME); $("pHandle").textContent = ME.city || "";
     $("eName").value = ME.name || ""; $("eCity").value = ME.city || ""; $("eWork").value = ME.work || ""; $("eAbout").value = ME.about || "";
     getDocs(query(collection(db, "blocks"), where("blocker", "==", UID))).then(function (s) { blocked = new Set(); s.forEach(function (d) { blocked.add(d.data().blocked); }); }).catch(function () {}).then(function () {
-      applyMode(); listenApps(); listenReqs(); onboard(); paintInterests(); paintStreakMeter(); listenCalls(); listenSongs(); initSocial({ db: db, uid: function () { return UID; }, me: function () { return ME; }, toast: toast, errMsg: errMsg, showTab: showTab, rate: rate, blocked: function () { return blocked; } });
+      applyMode(); listenApps(); listenReqs(); onboard(); paintInterests(); paintStreakMeter(); listenCalls(); listenSongs(); initSocial({ db: db, uid: function () { return UID; }, me: function () { return ME; }, toast: toast, errMsg: errMsg, showTab: showTab, rate: rate, blocked: function () { return blocked; }, askSaathi: askSaathi });
       initDevice({ db: db, uid: function () { return UID; } });
-    initAnon({ db: db, uid: function () { return UID; }, alias: function (r) { return aliasFor(r, UID); }, age: function () { return ME && ME.age; }, toast: toast, errMsg: errMsg, rate: rate, moderate: function (t) { if (CRISIS.test(t)) return { crisis: CRISIS_REPLY }; if (ABUSE.test(t)) return { abuse: true }; return null; } }); listenFeed(); listenStories(); listenMatches(); refreshLocToggle(); showTab("feed"); setLive(); paintAv(); creatorPanel(); pendingRoom(); heartbeat(); ensureCreatorFlag();
+    setupAnon(); listenFeed(); listenStories(); listenMatches(); refreshLocToggle(); showTab("feed"); setLive(); paintAv(); creatorPanel(); pendingRoom(); heartbeat(); ensureCreatorFlag();
     });
   }
   // One-time self-write so OTHER members' screens can show the 👑 Creator badge (creatorBadge() below).
   // Harmless no-op for every non-admin account.
   function ensureCreatorFlag() {
-    if (auth.currentUser.email === CREATOR_EMAIL && !ME.creator) { ME.creator = true; updateDoc(doc(db, "users", UID), { creator: true }).catch(function () {}); }
+    if (isOwner && !ME.creator) { ME.creator = true; updateDoc(doc(db, "users", UID), { creator: true }).catch(function () {}); }
   }
   function creatorBadge(u) { return u && u.creator ? ' <span title="Pulse Creator">👑</span>' : ""; }
   // Last-active timestamp (like every other app's "last seen") so the Creator Panel can show who is online, for moderation/abuse monitoring only. Never shown to other members.
-  var hbTimer = null;
+  var hbTimer = null, hbBound = false;
   function heartbeat() {
-    function ping() { if (UID) updateDoc(doc(db, "users", UID), { lastSeen: serverTimestamp() }).catch(function () {}); }
-    ping(); if (hbTimer) clearInterval(hbTimer); hbTimer = setInterval(ping, 120000);
-    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") ping(); });
+    var lastPing = 0; function ping() { if (UID && document.visibilityState === "visible" && Date.now() - lastPing > 240000) { lastPing = Date.now(); Vault.ping(); } }
+    ping(); if (hbTimer) clearInterval(hbTimer); hbTimer = setInterval(ping, 300000); // free plan: din ki 20,000 writes bachani hain
+    if (!hbBound) { hbBound = true; document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") ping(); }); }
   }
   function init(cfg) {
     var app = initializeApp(cfg);
@@ -219,7 +231,9 @@ initShell();
     try {
       db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true, localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({}) }) });
     } catch (e) { db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); }
-    initAI(app);
+    // Sirf developer test: firebase-config me "emu" ho aur page 127.0.0.1 par khula ho. Asli app par ye kabhi nahi chalta.
+    if (cfg.emu && location.hostname === "127.0.0.1") { connectAuthEmulator(auth, "http://127.0.0.1:" + cfg.emu.auth, { disableWarnings: true }); connectFirestoreEmulator(db, "127.0.0.1", cfg.emu.db); }
+    initAI(app, cfg);
     // Agar Google sign-in redirect-flow se hua tha (popup kaam nahi kiya), uska result/error yahan aata hai.
     // Session to onAuthStateChanged se hi ban jata hai — ye sirf kisi redirect-error ko silently lost hone se bachata hai.
     getRedirectResult(auth).catch(function (e) { if (e && e.code && e.code !== "auth/no-auth-event") $("authErr").textContent = errMsg(e); });
@@ -266,7 +280,8 @@ initShell();
         if (isGoogle) { showGoogleOnboarding(u); return; }
         signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "No profile found. Please create a new account."; return;
       }
-      return getDoc(doc(db, "bans", u.uid)).catch(function () { return { exists: function () { return false; } }; }).then(function (b) { if (b.exists()) { signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "This account has been suspended for breaking the rules."; return; } showForms(); UID = u.uid; ME = Object.assign({}, s.data(), { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, updateDoc: updateDoc }, UID, ME.pk); start(); });
+      return getDoc(doc(db, "bans", u.uid)).catch(function () { return { exists: function () { return false; } }; }).then(function (b) { if (b.exists()) { signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "This account has been suspended for breaking the rules."; return; } showForms(); UID = u.uid; ME = Object.assign({}, s.data(), { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, updateDoc: updateDoc }, UID, ME.pk);
+        var uidNow = UID; return Promise.all([checkOwner(u), Vault.load(db, UID, ME).catch(function () {})]).then(function () { if (UID === uidNow) start(); }); });
     }).catch(function (e) {
       // permission-denied aksar sirf purane token ki wajah se hota hai (app resume ke turant baad): token taaza karke dobara try.
       if (e && e.code === "permission-denied" && attempt < 3) { u.getIdToken(true).catch(function () {}).then(function () { setTimeout(function () { afterAuth(u, attempt + 1); }, 800); }); return; }
@@ -750,13 +765,14 @@ initShell();
     closeMsgListener(); if ($("chatMenu")) $("chatMenu").hidden = true; cancelReply(); closeMsgActions(); if (!c.ai && nameCache[c.id]) c.name = nameCache[c.id]; activeChat = c;
     if (!c.ai && (!c.name || c.name === "...")) userName(c.id).then(function (n) { c.name = n; if (activeChat === c) { $("convoName").textContent = n; $("convoAv").textContent = ini(n); } });
     var av = $("convoAv"); av.textContent = c.ai ? "✦" : ini(c.name); av.style.background = g(c.id); if (!c.ai) paintPhoto(av, c.id);
-    $("convoName").innerHTML = esc(c.name) + creatorBadge(c) + (c.ai ? '<span class="ai-pill">AI</span>' : ""); $("convoStatus").textContent = c.ai ? "Always online" : "";
+    $("convoName").innerHTML = esc(c.name) + creatorBadge(c) + (c.ai ? '<span class="ai-pill">AI</span>' : ""); $("convoStatus").textContent = c.ai ? (aiReady() ? "AI companion" : getLang() === "hi" ? "फ़ोन के अंदर वाला साथी" : "On-phone Saathi") : "";
     $("moreBtn").hidden = !!c.ai; $("medBar").hidden = true; $("callBtn").hidden = $("videoCallBtn").hidden = $("wtBtn").hidden = $("duetBtn").hidden = $("tlBtn").hidden = !!c.ai;
     $("vnBtn").hidden = !!c.ai; $("micBtn").hidden = !c.ai || !SR_OK; $("saathiVoiceBtn").hidden = !c.ai; if (c.ai) refreshVoiceBtn();
+    var kw = $("convo").querySelector(".key-warn"); if (kw) kw.remove(); $("secCodeBtn").hidden = !!c.ai;
     var body = $("convoBody"); body.innerHTML = "";
     if (c.ai) {
       body.appendChild(el('<div class="ai-note">✦ Saathi is an AI companion, not a real person. It\'s here to talk and listen — not a substitute for a doctor or counsellor. If you\'re struggling, please talk to someone close to you or a helpline. You can also ask it general questions, or tap 🎙️ to speak.</div>'));
-      getDocs(query(collection(db, "users", UID, "saathi"), orderBy("createdAt", "asc"), limit(60))).then(function (s) {
+      getDocs(query(collection(db, "users", UID, "saathi"), orderBy("createdAt", "asc"), limitToLast(60))).then(function (s) {
         if (activeChat !== c) return;
         saathiHist = [];
         if (s.empty) addBubble({ mine: false, text: "Hello " + ME.name + " 🙏 I'm Saathi, an AI. How was your day? You can also ask me anything, or use the mic 🎙️ to talk.", at: Date.now() });
@@ -764,19 +780,20 @@ initShell();
       }).catch(function () {});
     } else {
       var snapSeq = 0;
-      msgUnsub = onSnapshot(query(collection(db, "matches", c.mid, "messages"), orderBy("createdAt", "asc"), limit(200)), function (s0) {
-        var my = ++snapSeq, jobs = [];
-        s0.forEach(function (d) { var m = snapData(d); if (E2E.isEnc(m.text)) jobs.push(E2E.dec(m.text)); if (m.replyTo && E2E.isEnc(m.replyTo.text)) jobs.push(E2E.dec(m.replyTo.text)); });
-        Promise.all(jobs).then(function () { if (my === snapSeq && activeChat === c) paintMsgs(s0); });
+      msgUnsub = onSnapshot(query(collection(db, "matches", c.mid, "messages"), orderBy("createdAt", "asc"), limitToLast(200)), function (s0) {
+        var my = ++snapSeq, jobs = [], med1 = {};
+        s0.forEach(function (d) { var m = snapData(d); if (E2E.isEnc(m.text)) jobs.push(E2E.dec(m.text)); if (m.replyTo && E2E.isEnc(m.replyTo.text)) jobs.push(E2E.dec(m.replyTo.text)); ["img", "aud"].forEach(function (k) { if (E2E.isMed(m[k])) jobs.push(E2E.decMedia(m[k]).then(function (u) { med1[d.id + k] = u; })); }); });
+        Promise.all(jobs).then(function () { if (my === snapSeq && activeChat === c) paintMsgs(s0, med1); });
       }, function (e) { toast(errMsg(e)); });
-      E2E.canEncrypt(c.id).then(function (on) { if (activeChat === c) { var st = $("convoStatus"); if (st && !st.textContent) st.textContent = on ? "🔒 End-to-end encrypted" : ""; c.e2e = on; } });
-      function paintMsgs(s) {
+      E2E.canEncrypt(c.id).then(function (on) { if (activeChat === c) { var st = $("convoStatus"); if (st && !st.textContent) st.textContent = on ? "🔒 End-to-end encrypted" : "🔓 Not encrypted yet: they need to open the new Pulse once"; c.e2e = on; if (E2E.keyChanged(c.id)) keyWarn(c); } });
+      function paintMsgs(s, media) {
         body.innerHTML = "";
         if (s.empty) { body.appendChild(el('<div class="sys">You matched! Send the first message 👋</div>')); body.appendChild(icebreakers()); }
         var med = { state: "off" }, hist = [], calls = {};
         s.forEach(function (d) {
           var m = snapData(d);
           if (E2E.isEnc(m.text)) m.text = E2E.peek(m.text);
+          ["img", "aud"].forEach(function (k) { if (E2E.isMed(m[k])) { m[k] = media[d.id + k] || null; if (!m[k]) m.text = "🔒 " + m.text; } });
           if (m.replyTo && E2E.isEnc(m.replyTo.text)) m.replyTo = Object.assign({}, m.replyTo, { text: E2E.peek(m.replyTo.text) });
           if (m.call) { // call signalling (offer/answer/end) -> ONE compact call-log row per call, never separate bubbles
             var cid = m.call.id, cc = calls[cid];
@@ -801,6 +818,19 @@ initShell();
     }
     $("convo").classList.add("open");
   }
+  // ---- Security code (WhatsApp/Signal jaisa): dono phone par same number = beech me koi nahi ----
+  function keyWarn(c) {
+    if ($("convoBody").querySelector(".key-warn")) return; var w = el('<div class="ai-note key-warn">🔑 <span></span> <button type="button" class="btn-outline" style="padding:4px 10px;margin-top:6px">OK</button></div>');
+    w.querySelector("span").textContent = getLang() === "hi" ? c.name + " का सिक्योरिटी कोड बदल गया है। आमतौर पर इसका मतलब नया फ़ोन या ऐप दोबारा इंस्टॉल करना है। पक्का करना हो तो ⋮ → Security code मिलाओ।" : c.name + "'s security code changed. This usually means a new phone or a reinstall. To be sure, compare it: ⋮ → Security code.";
+    w.querySelector("button").addEventListener("click", function () { E2E.acceptKey(c.id); w.remove(); }); $("convo").insertBefore(w, $("convoBody"));
+  }
+  $("secCodeBtn").addEventListener("click", function () {
+    var c = activeChat; if (!c || c.ai) return;
+    E2E.safety(c.id).then(function (r) {
+      var hi = getLang() === "hi"; $("policyText").innerHTML = '<h3>🔑 ' + (hi ? "सिक्योरिटी कोड" : "Security code") + '</h3>' + (r ? '<p>' + esc(hi ? c.name + " के फ़ोन पर भी यही नंबर दिखना चाहिए। फ़ोन पर बोलकर या साथ बैठकर मिलाओ। एक जैसा हो तो चैट के बीच में कोई नहीं है, Pulse भी नहीं।" : c.name + " should see the same number on their phone. Compare it on a call or in person. If it matches, nobody is in between, not even Pulse.") + '</p><p data-notr style="font:700 20px/1.7 monospace;letter-spacing:1px;text-align:center">' + r.code + '</p>' : '<p>' + esc(hi ? c.name + " ने अभी नया Pulse नहीं खोला है, इसलिए यह चैट अभी एन्क्रिप्टेड नहीं है।" : c.name + " hasn't opened the new Pulse yet, so this chat isn't encrypted yet.") + '</p>');
+      $("policyUI").hidden = false;
+    }).catch(function (e) { toast(errMsg(e)); });
+  });
   $("convoBack").addEventListener("click", function () { setTyping(false); cancelReply(); closeMsgActions(); $("convo").classList.remove("open"); closeMsgListener(); activeChat = null; renderChats(); });
 
   var saathiHist = [], fbIdx = 0, saathiBusy = false, saathiVoiceOn = false, recog = null, SR_OK = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -838,46 +868,48 @@ initShell();
     if (saathiHist.length < 10) return;
     aiJson("Summarize durable facts worth remembering long-term about this user from the conversation below, for a companion AI to recall in future sessions (their name, situation, ongoing concerns, preferences). 2-4 short bullet lines max, no feelings-of-the-moment, just durable facts. Reply as JSON: {\"memory\": \"...\"}",
       saathiHist.slice(-20).map(function (m) { return (m.role === "user" ? "User: " : "Saathi: ") + m.text; }).join("\n")
-    ).then(function (r) { if (r && r.memory) updateDoc(doc(db, "users", UID), { saathiMemory: String(r.memory).slice(0, 600) }).catch(function () {}); }).catch(function () {});
+    ).then(function (r) { if (r && r.memory) Vault.savePrivate({ saathiMemory: (ME.saathiMemory = String(r.memory).slice(0, 600)) }).catch(function () {}); }).catch(function () {});
   }
   var CRISIS = /(suicide|sucide|khudkushi|khud\s*kushi|mar\s*jana|marna\s*chahta|marna\s*chahti|jaan\s*de|jeena\s*nahi|jeene\s*ka\s*mann\s*nahi|zindagi\s*khatam|khud\s*ko\s*(khatam|nuksan|hurt|maar)|end\s*my\s*life|kill\s*myself|self[\s-]*harm)/i;
   var CRISIS_REPLY = "I'm concerned about you, and it matters that you were able to share this. 💜 I'm an AI, and right now you need the support of a real person. Please call someone close to you or go to them right now, and reach out to a helpline in your city. Are you in a safe place right now?";
-  // AI service na mile to bhi Saathi bekar na lage: sawal ke hisaab se alag, kabhi repeat nahi hone wale jawab (kuch jaankari nahi banata).
-  var OFF_USED = {};
-  function offPick(key, arr) { var i = (OFF_USED[key] = ((OFF_USED[key] == null ? -1 : OFF_USED[key]) + 1) % arr.length); return arr[i]; }
-  function offlineReply(t) {
-    var hi = getLang() === "hi", x = String(t || "").trim(), l = x.toLowerCase(), m;
-    m = x.replace(/[,\s]/g, "").match(/^(-?\d+(?:\.\d+)?)([+\-*\/x×÷])(-?\d+(?:\.\d+)?)=?$/);
-    if (m) { var p = parseFloat(m[1]), q = parseFloat(m[3]), o = m[2], v = o === "+" ? p + q : o === "-" ? p - q : (o === "/" || o === "÷") ? (q ? p / q : null) : p * q; if (v != null && isFinite(v)) return x + " = " + (Math.round(v * 1e6) / 1e6); }
-    if (/(time|samay|kitne baje|टाइम|समय|कितने बजे)/i.test(l) && /(what|kya|क्या|kitne|कितने|abhi|अभी|now)/i.test(l)) return (hi ? "अभी समय है " : "It's ") + new Date().toLocaleTimeString(hi ? "hi-IN" : "en-IN", { hour: "2-digit", minute: "2-digit" });
-    if (/(date|tareekh|तारीख|aaj kaun sa din|आज कौन सा दिन|what day)/i.test(l)) return (hi ? "आज की तारीख: " : "Today is ") + new Date().toLocaleDateString(hi ? "hi-IN" : "en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    if (/^(hi|hello|hey|namaste|namaskar|hii+|नमस्ते|हेलो|हाय|हैलो)\b/i.test(l)) return offPick("hi", hi ? ["नमस्ते " + ME.name + " 💜 कैसा चल रहा है आज?", "हाय! बताइए, आज मन में क्या है?", "नमस्ते! मैं सुन रहा हूँ, कहिए।"] : ["Hi " + ME.name + " 💜 How's your day going?", "Hello! What's on your mind today?", "Hey! I'm listening, go ahead."]);
-    if (/(thank|thanks|shukriya|dhanyavaad|शुक्रिया|धन्यवाद)/i.test(l)) return offPick("th", hi ? ["आपका स्वागत है 💜", "कोई बात नहीं, मैं यहीं हूँ।"] : ["You're welcome 💜", "Anytime, I'm here."]);
-    if (/(how are you|kaise ho|kaisi ho|कैसे हो|कैसी हो|aap kaise)/i.test(l)) return offPick("hw", hi ? ["मैं एक AI हूँ, पर आपसे बात करके अच्छा लग रहा है। आप बताइए, कैसे हैं?", "मैं ठीक चल रहा हूँ। आपका दिन कैसा रहा?"] : ["I'm an AI, but I'm glad you're here. How are you doing?", "Doing well, thanks. How has your day been?"]);
-    if (/(sad|upset|stress|anxious|tension|lonely|alone|depress|udaas|उदास|तनाव|अकेला|अकेली|थक|dukhi|दुखी|ghabra|घबरा|pareshan|परेशान|rona|रोना)/i.test(l)) return offPick("sd", hi ? ["यह सुनकर बुरा लगा। आप जो महसूस कर रहे हैं वह सही है। क्या हुआ, थोड़ा बताएँगे?", "मैं यहाँ हूँ। तीन गहरी साँसें लीजिए, फिर बताइए सबसे ज़्यादा क्या परेशान कर रहा है?", "इतना बोझ अकेले उठाना मुश्किल है। किससे बात करने का मन है, या मुझसे ही कह दीजिए?"] : ["I'm sorry you're feeling this way. It's okay to feel it. What happened?", "I'm here. Take three slow breaths, then tell me what's weighing on you most.", "That's a lot to carry alone. Want to talk it through with me?"]);
-    if (/\?|^(what|why|how|who|when|where|kya|kyun|kaise|kaun|kab|kahan|क्या|क्यों|कैसे|कौन|कब|कहाँ)\b/i.test(l)) return offPick("q", hi ? ["इस सवाल का सही जवाब देने के लिए AI सर्विस चाहिए, जो अभी जुड़ी नहीं है (ऐप के मालिक को सेटअप करना है)। तब तक मैं भावनाओं पर बात कर सकता हूँ।", "अभी मेरा AI इंजन चालू नहीं है, इसलिए मैं अंदाज़े से जवाब नहीं दूँगा। थोड़ी देर बाद फिर पूछिए।"] : ["To answer that properly I need the AI service, which isn't connected yet (the app owner has to finish setup). I can still talk things through with you.", "My AI engine isn't switched on right now, so I won't guess. Please ask again later."]);
-    return offPick("g", hi ? ["आपने कहा: \"" + x.slice(0, 40) + (x.length > 40 ? "…" : "") + "\"। इस बारे में थोड़ा और बताइए?", "मैं सुन रहा हूँ। यह कब से चल रहा है?", "समझ रहा हूँ। इसमें सबसे ज़रूरी बात आपके लिए क्या है?", "ठीक है, कोई जल्दी नहीं। एक छोटा क़दम क्या हो सकता है?"] : ["You said: \"" + x.slice(0, 40) + (x.length > 40 ? "…" : "") + "\". Tell me a bit more?", "I'm listening. Since when has it been like this?", "I get it. What matters most to you in this?", "No rush. What's one small step you could take?"]);
+  // ---- Saathi: pehle apna dimaag (phone ke andar, app ka data), phir cloud AI, phir Wikipedia. Andaaza kabhi nahi. ----
+  function brainCtx() {
+    return { hi: getLang() === "hi", me: ME || {}, cloud: aiReady(), tab: function (t) { $("convoBack").click(); showTab(t); }, link: function (u) { if (/^https:\/\/[a-z]+\.wikipedia\.org\//.test(u)) window.open(u, "_blank", "noopener"); },
+      matches: function () { return matchDocs.map(function (c) { return { id: c.id, mid: c.mid, name: nameCache[c.id] || "Pulse member", last: c.last, unread: c.unread, at: c.at }; }); },
+      openChat: function (c) { openChat({ id: c.id, mid: c.mid, name: c.name }); },
+      messages: function (mid) { return getDocs(query(collection(db, "matches", mid, "messages"), orderBy("createdAt", "asc"), limitToLast(200))).then(function (s) { return Promise.all(s.docs.map(function (d) { var m = snapData(d); return m.call || m.med ? null : E2E.dec(m.text).then(function (t) { return { mine: m.from === UID, text: t, at: ms(m.createdAt) }; }); })); }).then(function (a) { return a.filter(Boolean); }); },
+      jobs: function () { return getDocs(query(collection(db, "jobs"), orderBy("createdAt", "desc"), limit(60))).then(function (s) { return s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); }); } };
   }
+  function saathiStatus(x) { if (activeChat && activeChat.ai) $("convoStatus").textContent = x; }
   function saathiTalk(c, t) {
-    var col = collection(db, "users", UID, "saathi");
+    if (saathiBusy) { toast("One moment, I'm still answering"); if (!$("msgInput").value) $("msgInput").value = t; return; }
+    saathiBusy = true; var col = collection(db, "users", UID, "saathi"), hi = getLang() === "hi", bub = null;
     addBubble({ mine: true, text: t, at: Date.now() });
     addDoc(col, { role: "user", text: t, createdAt: serverTimestamp() }).catch(function () {});
     saathiHist.push({ role: "user", text: t }); bump("cAi");
-    function finish(txt) { saathiHist.push({ role: "model", text: txt }); saathiHist = saathiHist.slice(-14); addDoc(col, { role: "assistant", text: txt, createdAt: serverTimestamp() }).catch(function () {}); saathiBusy = false; speak(txt); if (++saathiMemTurns % 6 === 0) updateSaathiMemory(); }
-    if (CRISIS.test(t)) { setTimeout(function () { if (activeChat === c) addBubble({ mine: false, text: CRISIS_REPLY, at: Date.now() }); finish(CRISIS_REPLY); }, 500); return; }
-    if (saathiBusy) return; saathiBusy = true;
+    // priv: chat ke andar ka text. Ye na server par save hota hai, na kabhi cloud AI ko jaata hai.
+    function finish(txt, priv) { saathiHist.push({ role: "model", text: priv ? "(shown privately on the phone)" : txt }); saathiHist = saathiHist.slice(-20); if (!priv) addDoc(col, { role: "assistant", text: txt.slice(0, 6000), createdAt: serverTimestamp() }).catch(function () {}); saathiBusy = false; if (!priv) speak(txt); if (aiReady() && ++saathiMemTurns % 6 === 0) updateSaathiMemory(); }
+    if (CRISIS.test(t)) { setTimeout(function () { if (activeChat === c) addBubble({ mine: false, text: CRISIS_REPLY, at: Date.now() }); finish(CRISIS_REPLY); }, 400); return; }
     var typing = el('<div class="typing"><i></i><i></i><i></i></div>'); $("convoBody").appendChild(typing); $("convoBody").scrollTop = 1e9;
-    var bub = null;
-    var sys = SAATHI_SYS + " User's name: " + ME.name + "." + (ME.saathiMemory ? " What you remember about this user from before: " + ME.saathiMemory : "") + journeyFacts();
-    aiChat(sys, saathiHist.slice(-12), function (part) {
-      if (activeChat !== c) return; typing.remove();
-      if (!bub) bub = addBubble({ mine: false, text: part, at: Date.now() });
-      else { bub.firstChild.nodeValue = part; $("convoBody").scrollTop = 1e9; }
-    }).then(function (full) { typing.remove(); $("convoStatus").textContent = "AI online ✦"; if (activeChat === c && !bub) addBubble({ mine: false, text: full, at: Date.now() }); finish(full); })
-      .catch(function () {
-        typing.remove(); var st = aiState(); var r = offlineReply(t) + "\n\n⚙ AI debug: " + st + " | " + (aiErrCode() || "no error captured").slice(0, 170); $("convoStatus").textContent = (st === "denied" ? "AI service not set up yet" : st === "net" ? "No internet: simple reply" : st === "slow" ? "AI slow: simple reply" : "AI offline: simple reply") + " [" + aiErrCode().slice(0, 48) + "]";
-        if (activeChat === c) { if (bub) bub.remove(); addBubble({ mine: false, text: r, at: Date.now() }); } finish(r);
-      });
+    function show(r) {
+      typing.remove(); if (bub) bub.remove();
+      if (activeChat === c) {
+        var b = addBubble({ mine: false, text: r.text, at: Date.now() });
+        if (r.acts && r.acts.length) { var row = el('<div class="sa-acts" data-notr></div>'); r.acts.forEach(function (a) { var x = el('<button type="button"></button>'); x.textContent = a.label; x.addEventListener("click", a.run); row.appendChild(x); }); b.insertAdjacentElement("afterend", row); $("convoBody").scrollTop = 1e9; }
+      }
+      finish(r.text, r.priv); if (r.go) setTimeout(function () { if (activeChat === c) r.go(); }, 700);
+    }
+    function own() { return Brain.after(t, brainCtx()).then(function (r) { saathiStatus(hi ? "फ़ोन के अंदर वाला साथी" : "On-phone Saathi"); show(r); }); }
+    function oops() { show({ text: hi ? "कुछ गड़बड़ हुई। एक बार फिर पूछो?" : "Something went wrong. Could you ask that again?" }); }
+    Brain.before(t, brainCtx()).catch(function () { return null; }).then(function (r) {
+      if (r) { saathiStatus(hi ? "फ़ोन के अंदर वाला साथी" : "On-phone Saathi"); show(r); return; }
+      if (!aiReady()) return own();
+      var kb = Brain.help(t, 1.5), sys = SAATHI_SYS + " User's name: " + ME.name + "." + (ME.saathiMemory ? " What you remember about this user from before: " + ME.saathiMemory : "") + journeyFacts() + (kb ? " Verified facts about the Pulse app (use them if relevant, never invent app features): " + kb.en : " Never invent Pulse app features.");
+      return aiChat(sys, saathiHist.slice(-14), function (part) {
+        if (activeChat !== c) return; typing.remove();
+        if (!bub) bub = addBubble({ mine: false, text: part, at: Date.now() }); else { bub.firstChild.nodeValue = part; $("convoBody").scrollTop = 1e9; }
+      }).then(function (full) { typing.remove(); saathiStatus("AI online ✦"); if (activeChat === c && !bub) addBubble({ mine: false, text: full, at: Date.now() }); finish(full); }, function () { if (window.console) console.warn("Saathi cloud AI:", aiState(), aiErrCode()); return own(); });
+    }).catch(oops);
   }
   function sendMsg() {
     var inp = $("msgInput"), t = clean(inp.value, 1000); if (!t || !activeChat) return; var c = activeChat; inp.value = "";
@@ -887,7 +919,6 @@ initShell();
     if (SCAM_MONEY.test(t) || PII.test(t)) { if (!window.confirm("⚠️ Safety: paisa, OTP, bank details, phone number ya link bhejna risky ho sakta hai. Pehle bharosa banao. Phir bhi bhejna hai?")) { inp.value = t; return; } }
     var rd = replyDraft ? { id: replyDraft.id, from: replyDraft.from, fromName: replyDraft.fromName || "", text: String(replyDraft.text || "").slice(0, 120) } : null;
     cancelReply(); typingOn = false; lastTypingSent = 0;
-    var plainRd = rd ? Object.assign({}, rd) : null;
     function put(text, reply) {
       var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
       var msgData = { from: UID, text: text, createdAt: serverTimestamp() };
@@ -898,13 +929,22 @@ initShell();
       return b.commit();
     }
     Promise.all([E2E.enc(t, c.id), rd ? E2E.enc(rd.text, c.id) : null]).then(function (r) {
-      var reply = rd ? Object.assign({}, rd, { text: r[1] }) : null, wasEnc = r[0] !== t;
-      return put(r[0], reply).catch(function (e) {
-        // Server par purane rules (bina e2e support) abhi lage hon to message atke nahi: ek baar plain bhej do.
-        if (wasEnc && e && e.code === "permission-denied") return put(t, plainRd);
-        throw e;
-      });
-    }).then(function () { bump("cMsgs"); }).catch(function (e) { toast(e && e.code === "permission-denied" ? "This user is not available" : errMsg(e)); });
+      return put(r[0], rd ? Object.assign({}, rd, { text: r[1] }) : null);
+    }).then(function () { bump("cMsgs"); if (AT.test(t)) askInChat(c, t.replace(AT, "").trim()); }).catch(function (e) { toast(e && e.code === "permission-denied" ? "This user is not available" : errMsg(e)); if (!inp.value) inp.value = t; });
+  }
+  // ---- @saathi: WhatsApp jaisa, chat ke andar AI. AI ko sirf yahi ek sawal jaata hai, baaki chat kabhi nahi. ----
+  var AT = /^@(saathi|साथी)[\s,:]*/i, AT_SYS = "You are Saathi, the AI helper inside a chat between two or more people on the Pulse app. Someone asked you one question; everyone in the chat will read your answer. You cannot see the rest of the chat. Answer correctly and directly in at most 90 words, same language and script as the question. If unsure, say so. No medical, legal or money guarantees.";
+  function askSaathi(q) {
+    if (!q) return Promise.resolve(getLang() === "hi" ? "हाँ, पूछो! जैसे: @saathi 18% of 2500" : "Yes, ask me! For example: @saathi 18% of 2500");
+    if (CRISIS.test(q)) return Promise.resolve(CRISIS_REPLY);
+    var r = Brain.shared(q, brainCtx()); if (r) return Promise.resolve(r);
+    var plain = function () { var x = Brain.subject(q); return (x ? Brain.wiki(x, getLang() === "hi") : Promise.resolve(null)).then(function (w) { return w ? w.text.slice(0, 500) + " (Wikipedia)" : (getLang() === "hi" ? "इसका पक्का जवाब अभी मेरे पास नहीं है।" : "I don't have a reliable answer to this right now."); }); };
+    return aiReady() ? aiChat(AT_SYS, [{ role: "user", text: q.slice(0, 500) }]).catch(plain) : plain();
+  }
+  function askInChat(c, q) {
+    if (!rate("atsaathi", 5, 60000)) return;
+    askSaathi(q).then(function (ans) { var text = "✦ Saathi AI: " + String(ans).slice(0, 900); return E2E.enc(text, c.id).then(function (x) {
+      var b = writeBatch(db); b.set(doc(collection(db, "matches", c.mid, "messages")), { from: UID, text: x, createdAt: serverTimestamp() }); b.update(doc(db, "matches", c.mid), { lastText: x, lastAt: serverTimestamp(), lastFrom: UID }); return b.commit(); }); }).catch(function (e) { toast(errMsg(e)); });
   }
   $("sendBtn").addEventListener("click", sendMsg);
   $("msgInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendMsg(); });
@@ -928,7 +968,8 @@ initShell();
     $("doFeedback").addEventListener("click", function () { openFeedback(u); });
     $("doCircle").addEventListener("click", function () {
       if (inCircle) return;
-      updateDoc(doc(db, "users", UID), { circleMembers: arrayUnion(u.id) }).then(function () { ME.circleMembers = (ME.circleMembers || []).concat([u.id]); toast("Safety Circle me jod diya 🛡"); this.textContent = "✅ Safety Circle me hai"; }.bind(this)).catch(function (e) { toast(errMsg(e)); });
+      ME.circleMembers = (ME.circleMembers || []).concat([u.id]);
+      Vault.saveCircle(ME).then(function () { toast("Safety Circle me jod diya 🛡"); this.textContent = "✅ Safety Circle me hai"; }.bind(this)).catch(function (e) { ME.circleMembers = ME.circleMembers.filter(function (x) { return x !== u.id; }); toast(errMsg(e)); });
     });
   });
 
@@ -1134,7 +1175,7 @@ initShell();
     { id: "family", name: "🏠 Family pressure" },
     { id: "general", name: "🤝 General support" }
   ];
-  var curSupport = null, supportUnsubs = [];
+  var curSupport = null, supportUnsubs = [], AID = null; // AID = random gumnaam id, asli uid kahin nahi likha jaata
   function closeSupportRooms() { supportUnsubs.forEach(function (u) { u(); }); supportUnsubs = []; }
   $("supportOpenBtn").addEventListener("click", function () {
     $("supportPickUI").hidden = false;
@@ -1146,25 +1187,23 @@ initShell();
     });
   });
   $("supportPickClose").addEventListener("click", function () { $("supportPickUI").hidden = true; });
-  function supportRef(id) { return doc(db, "supportRooms", id); }
   function openSupportRoom(t) {
+    if (!AID) { toast("One moment, getting your anonymous name ready…"); setupAnon().then(function () { if (AID) openSupportRoom(t); }); return; }
     curSupport = t.id; $("supportName").textContent = t.name; $("supportStatus").textContent = "Anonymous group · be kind 💜";
     $("support").classList.add("open"); $("supportBody").innerHTML = '<div class="ai-note">💜 Yahan sab anonymous hain — tumhari pehchaan kisi ko nahi dikhegi. Yeh ek AI/community moderated space hai; agar koi khud ko nuksan pahunchane ki baat kare to kripya turant ek helpline ya apne kisi apne se madad lein.</div>';
     closeSupportRooms();
-    var ref = supportRef(t.id);
-    updateDoc(ref, { members: arrayUnion(UID) }).catch(function () { return setDoc(ref, { topic: t.id, members: [UID], createdAt: serverTimestamp() }); });
-    supportUnsubs.push(onSnapshot(query(collection(db, "supportRooms", t.id, "msgs"), orderBy("createdAt", "asc"), limit(100)), function (s) {
+    supportUnsubs.push(onSnapshot(query(collection(db, "circles", t.id, "msgs"), orderBy("createdAt", "asc"), limitToLast(100)), function (s) {
       var body = $("supportBody"); if (curSupport !== t.id) return;
       body.querySelectorAll(".sc-msg").forEach(function (n) { n.remove(); });
       s.forEach(function (d) {
-        var m = snapData(d), mine = m.from === UID;
+        var m = snapData(d), mine = m.from === AID;
         var bub = el('<div class="bubble sc-msg ' + (mine ? "me" : "them") + '" style="max-width:85%"><b style="display:block;font-size:11px;opacity:.7">' + esc(mine ? "Tum" : m.alias || "Koi") + '</b><span class="sc-t"></span></div>');
         if (m.audio) bub.querySelector(".sc-t").appendChild(playerEl(m.audio, m.dur)); else bub.querySelector(".sc-t").textContent = m.text || "";
         body.appendChild(bub);
       });
       body.scrollTop = 1e9;
     }, function (e) { toast(errMsg(e)); }));
-    anonRoomOpen(t.id, aliasFor(t.id, UID), t.name);
+    anonRoomOpen(t.id, aliasFor(t.id, AID), t.name);
   }
   $("supportBack").addEventListener("click", function () { $("support").classList.remove("open"); closeSupportRooms(); curSupport = null; anonRoomClose(); });
   function sendSupportMsg() {
@@ -1173,7 +1212,7 @@ initShell();
     if (ABUSE.test(t)) { toast("Yeh group sab ke liye safe rehna chahiye — kripya respectfully likho."); return; }
     if (!rate("scmsg", 8, 10000)) return;
     inp.value = "";
-    addDoc(collection(db, "supportRooms", curSupport, "msgs"), { from: UID, alias: aliasFor(curSupport, UID), text: t, createdAt: serverTimestamp() }).then(function () { bump("cSupport"); }).catch(function (e) { toast(errMsg(e)); });
+    addDoc(collection(db, "circles", curSupport, "msgs"), { from: AID, alias: aliasFor(curSupport, AID), text: t, createdAt: serverTimestamp() }).then(function () { bump("cSupport"); }).catch(function (e) { toast(errMsg(e)); });
   }
   $("supportSend").addEventListener("click", sendSupportMsg);
   $("supportInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendSupportMsg(); });
@@ -1445,6 +1484,7 @@ initShell();
     }).catch(function () { toast("Could not switch the camera."); }).then(function () { c.flipping = false; });
   });
   document.addEventListener("visibilitychange", function () { Call.reacquireWakeLockIfNeeded(); });
+  $("callUI").addEventListener("contextmenu", function (e) { if (/^(VIDEO|AUDIO)$/.test(e.target.tagName)) e.preventDefault(); });
   (function () { var p = $("ptt"); function dn(e) { e.preventDefault(); setMic(true); p.classList.add("live"); p.textContent = "🎙 Speaking..."; } function up() { setMic(false); p.classList.remove("live"); p.textContent = "🎙 Hold to talk"; }
     p.addEventListener("pointerdown", dn); p.addEventListener("pointerup", up); p.addEventListener("pointerleave", up); p.addEventListener("pointercancel", up); })();
   $("callBtn").addEventListener("click", function () { startCall("call"); });
@@ -1497,9 +1537,8 @@ initShell();
   // Firestore client. See ACTIVITY_FIELDS below for what each one means.
   function bump(field, n) {
     if (!UID) return;
-    var upd = {}; upd[field] = increment(n || 1);
     if (ME) ME[field] = (ME[field] || 0) + (n || 1); // local echo so same-session reads (Journey Score) stay live
-    updateDoc(doc(db, "users", UID), upd).catch(function () {});
+    Vault.count(field, n);
   }
   var ACTIVITY_FIELDS = [
     { k: "cPosts", lbl: "Posts" }, { k: "cMsgs", lbl: "Msgs" }, { k: "cSwipes", lbl: "Swipes" },
@@ -1591,10 +1630,12 @@ initShell();
     var f = this.files && this.files[0]; this.value = ""; var c = activeChat; if (!f || !c || c.ai || !rate("photo", 5, 60000)) return;
     shrink(f, 720, 0.62).then(function (d) { if (d.length > 230000) return shrink(f, 520, 0.5); return d; }).then(function (d) {
       if (d.length > 300000) throw new Error("Photo is too big");
-      var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
-      b.set(mref, { from: UID, text: "📷 Photo", img: d, createdAt: serverTimestamp() });
-      b.update(doc(db, "matches", c.mid), { lastText: "📷 Photo", lastAt: serverTimestamp(), lastFrom: UID });
-      return b.commit();
+      return E2E.encMedia(d, c.id).then(function (x) {
+        var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
+        b.set(mref, { from: UID, text: "📷 Photo", img: x, createdAt: serverTimestamp() });
+        b.update(doc(db, "matches", c.mid), { lastText: "📷 Photo", lastAt: serverTimestamp(), lastFrom: UID });
+        return b.commit();
+      });
     }).catch(function (e) { toast(errMsg(e)); });
   });
 
@@ -1624,10 +1665,11 @@ initShell();
         if (r.ms < 700) return;
         if (r.data.length > 260000) throw new Error("Voice note is too long");
         if (!rate("vn", 6, 60000)) return;
+        return E2E.encMedia(r.data, c.id).then(function (x) {
         var b = writeBatch(db), mref = doc(collection(db, "matches", c.mid, "messages"));
-        b.set(mref, { from: UID, text: "🎤 Voice note", aud: r.data, dur: Math.round(r.ms / 1000), createdAt: serverTimestamp() });
+        b.set(mref, { from: UID, text: "🎤 Voice note", aud: x, dur: Math.round(r.ms / 1000), createdAt: serverTimestamp() });
         b.update(doc(db, "matches", c.mid), { lastText: "🎤 Voice note", lastAt: serverTimestamp(), lastFrom: UID });
-        return b.commit();
+        return b.commit(); });
       }).catch(function (e) { toast(errMsg(e)); });
       return;
     }
@@ -1716,7 +1758,7 @@ initShell();
   $("notifBtn").addEventListener("click", function () { if (!window.Notification) { toast("Notifications are not supported here"); return; } Notification.requestPermission().then(function (p) { toast(p === "granted" ? "Notifications on 🔔" : "Notifications blocked"); }); });
 
   // ---- policy, language, delete ----
-  var POLICY_EN = '<h3>Terms of Use &amp; Privacy Policy</h3><p><i>Version 2026-11 (Beta). Please read carefully before using Pulse.</i></p><h4>1. Eligibility and acceptance</h4><p>Pulse is available only to persons aged 18 or above who are legally competent to enter into a contract. By creating an account or using the service you accept these Terms and this Policy. If you do not agree, do not use the service.</p><h4>2. Beta service</h4><p>Pulse is a beta (testing) service. Features may change, be interrupted or be withdrawn without notice, and data may be reset. The service is provided on an &quot;as is&quot; and &quot;as available&quot; basis without warranties of any kind, to the fullest extent permitted by law.</p><h4>3. Information we process</h4><p>Account data (email address, display name, age, city, occupation, profile text, optional photo and role-specific details such as job or matrimonial attributes); content you create (posts, messages, images, CVs you choose to upload); records of consent; and, only if you enable Nearby, approximate location rounded to about 1 km. Your email address and phone number are not displayed to other members. A phone number, if you add one, is released only to a member you approve, subject to the Premium conditions in clause 6.</p><h4>4. Purposes and sharing</h4><p>We process data to operate the service, match and connect members, prevent abuse and comply with law. Profiles are visible to verified members according to the mode you choose. A CV is shared only with the recruiter of a job you apply to. AI features (Saathi, AI Mediator, Gaana Studio) transmit the text you submit to Google Gemini to generate replies; the Mediator reads a conversation only after both participants agree. Infrastructure is provided by Google Firebase. We do not sell personal data. Voice and video calls connect directly between the two members&#39; devices (peer-to-peer) and are encrypted end-to-end using the WebRTC standard (DTLS-SRTP); call audio and video never pass through or are stored on Pulse&#39;s servers, and Pulse has no feature to record a call without the visible on-screen notice and consent of both participants. No app, including Pulse, can prevent another participant from recording or photographing their own screen during a call; do not share anything in a call you would not want recorded.</p><h4>5. Conduct and enforcement</h4><p>You must not harass, threaten, defraud, impersonate, post unlawful, obscene, hateful or infringing content, solicit money, OTPs or banking details, or misuse another member data. We may remove content, restrict features or suspend accounts, including automatically flagged accounts after review. Members may block and report any account.</p><h4>6. Contact details and Premium</h4><p>Requesting another member contact number requires Premium status and the explicit approval of that member, who may revoke access at any time. Premium is activated manually by the Pulse team once payment is confirmed. Any attempt to obtain contact details by other means is prohibited.</p><h4>7. Recruitment and matrimonial notices</h4><p>Pulse does not verify employers, candidates, or matrimonial claims and is not a party to any employment, engagement or marriage arrangement. Never pay a fee to obtain a job or interview. Verify identity, credentials and family details independently and meet only in public places.</p><h4>8. Your rights</h4><p>You may edit your profile, pause visibility, turn off location, withdraw applications, revoke contact approvals and delete your account from the Me tab, which removes your profile, posts, CV and AI history. Messages sent in shared conversations may remain visible to the other participant. Requests and complaints may be made through the in-app Report function.</p><h4>9. Limitation of liability and governing law</h4><p>To the extent permitted by law, Pulse and its owner are not liable for member conduct, meetings between members, or indirect or consequential loss. These Terms are governed by the laws of India and subject to the courts of competent jurisdiction in India.</p>';
+  var POLICY_EN = '<h3>Terms of Use &amp; Privacy Policy</h3><p><i>Version 2026-11 (Beta). Please read carefully before using Pulse.</i></p><h4>1. Eligibility and acceptance</h4><p>Pulse is available only to persons aged 18 or above who are legally competent to enter into a contract. By creating an account or using the service you accept these Terms and this Policy. If you do not agree, do not use the service.</p><h4>2. Beta service</h4><p>Pulse is a beta (testing) service. Features may change, be interrupted or be withdrawn without notice, and data may be reset. The service is provided on an &quot;as is&quot; and &quot;as available&quot; basis without warranties of any kind, to the fullest extent permitted by law.</p><h4>3. Information we process</h4><p>Account data (email address, display name, age, city, occupation, profile text, optional photo and role-specific details such as job or matrimonial attributes); content you create (posts, messages, images, CVs you choose to upload); records of consent; and, only if you enable Nearby, approximate location rounded to about 1 km. Your email address and phone number are not displayed to other members. A phone number, if you add one, is released only to a member you approve, subject to the Premium conditions in clause 6.</p><h4>4. Purposes and sharing</h4><p>We process data to operate the service, match and connect members, prevent abuse and comply with law. Profiles are visible to verified members according to the mode you choose. A CV is shared only with the recruiter of a job you apply to. Saathi first answers on your own phone (app help, sums, dates, and searching your own chats and jobs); that text is not sent to any AI service. If it cannot answer, and online AI is switched on, the text you typed is sent to Google Gemini. Questions about a person, place or thing may be looked up on Wikipedia. When someone writes @saathi in a chat, only that one question is sent, never the rest of the chat. AI Mediator and Gaana Studio transmit the text you submit to Google Gemini; the Mediator reads a conversation only after both participants agree. Infrastructure is provided by Google Firebase. We do not sell personal data. Voice and video calls connect directly between the two members&#39; devices (peer-to-peer) and are encrypted end-to-end using the WebRTC standard (DTLS-SRTP); call audio and video never pass through or are stored on Pulse&#39;s servers, and Pulse has no feature to record a call without the visible on-screen notice and consent of both participants. No app, including Pulse, can prevent another participant from recording or photographing their own screen during a call; do not share anything in a call you would not want recorded.</p><h4>5. Conduct and enforcement</h4><p>You must not harass, threaten, defraud, impersonate, post unlawful, obscene, hateful or infringing content, solicit money, OTPs or banking details, or misuse another member data. We may remove content, restrict features or suspend accounts, including automatically flagged accounts after review. Members may block and report any account.</p><h4>6. Contact details and Premium</h4><p>Requesting another member contact number requires Premium status and the explicit approval of that member, who may revoke access at any time. Premium is activated manually by the Pulse team once payment is confirmed. Any attempt to obtain contact details by other means is prohibited.</p><h4>7. Recruitment and matrimonial notices</h4><p>Pulse does not verify employers, candidates, or matrimonial claims and is not a party to any employment, engagement or marriage arrangement. Never pay a fee to obtain a job or interview. Verify identity, credentials and family details independently and meet only in public places.</p><h4>8. Your rights</h4><p>You may edit your profile, pause visibility, turn off location, withdraw applications, revoke contact approvals and delete your account from the Me tab, which removes your profile, posts, CV and AI history. Messages sent in shared conversations may remain visible to the other participant. Requests and complaints may be made through the in-app Report function.</p><h4>9. Limitation of liability and governing law</h4><p>To the extent permitted by law, Pulse and its owner are not liable for member conduct, meetings between members, or indirect or consequential loss. These Terms are governed by the laws of India and subject to the courts of competent jurisdiction in India.</p>';
   var POLICY_HI = '<p><b>नोट:</b> यह कानूनी दस्तावेज़ अंग्रेज़ी में है और वही मान्य है। (This legal text in English is the binding version.)</p>' + POLICY_EN;
   document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest(".plink"); if (a) { e.preventDefault(); $("policyText").innerHTML = (getLang() === "en" ? POLICY_EN : POLICY_HI) + POLICY_EXTRA; $("policyUI").hidden = false; } });
   $("policyClose").addEventListener("click", function () { $("policyUI").hidden = true; });
@@ -1726,7 +1768,7 @@ initShell();
     var u = auth.currentUser, id = UID;
     getDocs(query(collection(db, "posts"), where("uid", "==", id), limit(200))).then(function (s) { return Promise.all(s.docs.map(function (d) { return deleteDoc(d.ref); })); }).catch(function () {})
       .then(function () { return getDocs(query(collection(db, "users", id, "saathi"), limit(300))).then(function (s) { return Promise.all(s.docs.map(function (d) { return deleteDoc(d.ref); })); }); }).catch(function () {})
-      .then(function () { return forgetMe(id).then(function () { return deleteDoc(doc(db, "presence", id)); }).catch(function () {}); })
+      .then(function () { return forgetMe(id, AID).then(function () { return deleteDoc(doc(db, "presence", id)); }).catch(function () {}); })
       .then(function () { return deleteDoc(doc(db, "users", id)); })
       .then(function () { return deleteUser(u); })
       .then(function () { toast("Account deleted"); }).catch(function (er) { toast(er && er.code === "auth/requires-recent-login" ? "Please log in again, then delete" : errMsg(er)); });
@@ -1734,7 +1776,7 @@ initShell();
 
   // ---- Creator panel (sirf creator email; sirf reports + ginti) ----
   function creatorPanel() {
-    var u = auth.currentUser, box = $("creatorBox"); if (!u || u.email !== CREATOR_EMAIL) { box.hidden = true; return; }
+    var u = auth.currentUser, box = $("creatorBox"); if (!u || !isOwner) { box.hidden = true; return; }
     box.hidden = false; box.innerHTML = '<div class="section-title">Creator Panel</div><div class="st-note">Shows reports and totals only. Private chats and who-blocked-whom are never visible, by design.</div><div id="crNew" class="cr-row" style="display:none;background:var(--grad);color:#fff;border-radius:10px;padding:8px 10px;margin-bottom:6px"></div><div id="crStats"></div><div id="crGrowth"></div><div id="crOverview"></div><div id="crList"></div><div class="st-row" style="margin-top:8px"><input class="bh-in" id="crUid" placeholder="User ID to ban / unban" style="margin:0"><button class="btn-outline" id="crBan" style="padding:0 12px">Ban</button><button class="btn-outline" id="crUnban" style="padding:0 12px">Unban</button></div>';
     // Owner ko (Facebook/Insta owner jaisa) pata chalna chahiye kitne log join kar rahe hain aur
     // kaunse mode me — ye sab sirf "count" queries hain (Firestore free quota me cheap), har document
@@ -1766,8 +1808,8 @@ initShell();
     })();
     getDocs(query(collection(db, "reports"), orderBy("createdAt", "desc"), limit(30))).then(function (s) {
       var l = $("crList"); l.innerHTML = s.empty ? '<div class="cr-row">No reports 🎉</div>' : "";
-      s.forEach(function (d) { var r = d.data(); var row = el('<div class="cr-row" data-notr>Reported <b>' + esc(r.to) + '</b>: ' + esc(r.reason || "") + ' <button class="btn-outline" style="padding:4px 10px">Fill ID</button> <button class="btn-grad cb" style="padding:4px 10px">Ban</button> <button class="btn-outline cd" style="padding:4px 10px">Dismiss</button></div>'); row.querySelector("button").addEventListener("click", function () { $("crUid").value = r.to; });
-        row.querySelector(".cb").addEventListener("click", function () { if (window.confirm("Ban this member? You are approving this action.")) setDoc(doc(db, "bans", r.to), { at: serverTimestamp(), by: UID, why: String(r.reason || "").slice(0, 100) }).then(function () { deleteDoc(doc(db, "reports", d.id)); row.remove(); toast("Banned"); }).catch(function (e) { toast(errMsg(e)); }); });
+      s.forEach(function (d) { var r = d.data(); var row = el('<div class="cr-row" data-notr>Reported <b>' + esc(r.to || r.against) + '</b>: ' + esc(r.reason || "") + ' <button class="btn-outline" style="padding:4px 10px">Fill ID</button> <button class="btn-grad cb" style="padding:4px 10px">Ban</button> <button class="btn-outline cd" style="padding:4px 10px">Dismiss</button></div>'); row.querySelector("button").addEventListener("click", function () { $("crUid").value = r.to || r.against || ""; });
+        row.querySelector(".cb").addEventListener("click", function () { if (window.confirm("Ban this member? You are approving this action.")) (r.to ? Promise.resolve(r.to) : getDoc(doc(db, "anonMap", r.against)).then(function (m) { return m.exists() ? m.data().uid : r.against; })).then(function (who) { return setDoc(doc(db, "bans", who), { at: serverTimestamp(), by: UID, why: String(r.reason || "").slice(0, 100) }); }).then(function () { deleteDoc(doc(db, "reports", d.id)); row.remove(); toast("Banned"); }).catch(function (e) { toast(errMsg(e)); }); });
         row.querySelector(".cd").addEventListener("click", function () { deleteDoc(doc(db, "reports", d.id)).then(function () { row.remove(); }).catch(function (e) { toast(errMsg(e)); }); }); l.appendChild(row); });
     }).catch(function (e) { toast(errMsg(e)); });
     $("crBan").addEventListener("click", function () { var id = clean($("crUid").value, 60); if (id) setDoc(doc(db, "bans", id), { at: serverTimestamp(), by: UID }).then(function () { toast("Banned"); }).catch(function (e) { toast(errMsg(e)); }); });
@@ -1787,7 +1829,7 @@ initShell();
     box.appendChild(el('<div><div class="section-title" style="margin-top:14px">Members (join date · last active · Premium/Ban)</div><input class="bh-in" id="crMemQ" placeholder="Search by name" style="margin-bottom:8px"><div id="crMembers" class="st-note">Loading…</div></div>'));
     var allMembers = [], premiumSet = {}, bannedSet = {};
     function memberRow(u) {
-      var now = Date.now(), last = ms(u.lastSeen), online = last && (now - last) < 180000;
+      var now = Date.now(), last = ms(u.lastSeen), online = last && (now - last) < 420000;
       var joined = u.createdAt ? ago(ms(u.createdAt)) : "—";
       var active = last ? (online ? "online now 🟢" : "offline since " + ago(last)) : "never active";
       var isPrem = !!premiumSet[u.id], isBanned = !!bannedSet[u.id];
@@ -1815,9 +1857,11 @@ initShell();
     Promise.all([
       getDocs(query(collection(db, "users"), orderBy("createdAt", "desc"), limit(100))),
       getDocs(collection(db, "premium")).catch(function () { return { docs: [] }; }),
-      getDocs(collection(db, "bans")).catch(function () { return { docs: [] }; })
+      getDocs(collection(db, "bans")).catch(function () { return { docs: [] }; }),
+      getDocs(query(collection(db, "activity"), orderBy("lastSeen", "desc"), limit(300))).catch(function () { return { docs: [] }; })
     ]).then(function (r) {
-      allMembers = r[0].docs.map(function (d) { return Object.assign({ id: d.id }, snapData(d)); });
+      var act = {}; r[3].docs.forEach(function (d) { act[d.id] = snapData(d); });
+      allMembers = r[0].docs.map(function (d) { return Object.assign({ id: d.id }, snapData(d), act[d.id] || {}); });
       r[1].docs.forEach(function (d) { premiumSet[d.id] = true; });
       r[2].docs.forEach(function (d) { bannedSet[d.id] = true; });
       paintMembers();
@@ -1826,7 +1870,7 @@ initShell();
       allMembers.forEach(function (u) {
         ACTIVITY_FIELDS.forEach(function (f) { sums[f.k] += +u[f.k] || 0; });
         if (u.verified) verifiedN++;
-        var last = ms(u.lastSeen); if (last && now - last < 180000) onlineN++;
+        var last = ms(u.lastSeen); if (last && now - last < 420000) onlineN++;
       });
       var line1 = "Members (last " + allMembers.length + "): Online now: <b>" + onlineN + "</b> · Premium: <b>" + Object.keys(premiumSet).length + "</b> · Verified: <b>" + verifiedN + "</b> · Banned: <b>" + Object.keys(bannedSet).length + "</b>";
       var line2 = ACTIVITY_FIELDS.map(function (f) { return f.lbl + ": <b>" + sums[f.k] + "</b>"; }).join(" · ");
@@ -1914,7 +1958,7 @@ initShell();
       paintLine(r); if (r.dham && ROOM.dham !== r.dham) { ROOM.dham = r.dham; var dd = DHAMS.filter(function (x) { return x.id === r.dham; })[0]; if (dd) { $("roomBg").style.background = "linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.6)), " + photoOrArt(dd); $("roomBg").style.backgroundSize = "cover"; $("roomBg").style.backgroundPosition = "center"; $("bigSym").textContent = kindSym(dd.k); } }
       if (ROOM.flowers >= 0 && (r.flowers || 0) > ROOM.flowers) petals(Math.min(12, (r.flowers - ROOM.flowers) * 4)); ROOM.flowers = r.flowers || 0;
     }, function (e) { toast(errMsg(e)); }));
-    ROOM.unsubs.push(onSnapshot(query(collection(db, "rooms", id, "msgs"), orderBy("createdAt", "asc"), limit(40)), function (s) {
+    ROOM.unsubs.push(onSnapshot(query(collection(db, "rooms", id, "msgs"), orderBy("createdAt", "asc"), limitToLast(40)), function (s) {
       var log = $("roomLog"); log.innerHTML = ""; s.forEach(function (d) { var m = snapData(d); log.appendChild(el('<div data-notr><b>' + esc(m.name || "") + ':</b> ' + esc(m.text) + '</div>')); }); log.scrollTop = log.scrollHeight;
     }, function () {}));
   }
@@ -2147,7 +2191,7 @@ initShell();
   var TH = null;
   function openThread(a, who) {
     closeThread(); TH = { id: a.id, unsub: null }; $("thTitle").textContent = who === "r" ? a.sname : a.jtitle; $("thSub").textContent = who === "r" ? "Applied for " + a.jtitle : a.company; $("thread").hidden = false; $("thLog").innerHTML = "";
-    TH.unsub = onSnapshot(query(collection(db, "applications", a.id, "msgs"), orderBy("createdAt", "asc"), limit(100)), function (s) { var l = $("thLog"); l.innerHTML = ""; s.forEach(function (d) { var m = snapData(d); l.appendChild(el('<div class="bubble ' + (m.from === UID ? "me" : "them") + '">' + esc(m.text) + '<span class="t">' + hm(ms(m.createdAt)) + '</span></div>')); }); l.scrollTop = l.scrollHeight; }, function (e) { toast(errMsg(e)); });
+    TH.unsub = onSnapshot(query(collection(db, "applications", a.id, "msgs"), orderBy("createdAt", "asc"), limitToLast(100)), function (s) { var l = $("thLog"); l.innerHTML = ""; s.forEach(function (d) { var m = snapData(d); l.appendChild(el('<div class="bubble ' + (m.from === UID ? "me" : "them") + '">' + esc(m.text) + '<span class="t">' + hm(ms(m.createdAt)) + '</span></div>')); }); l.scrollTop = l.scrollHeight; }, function (e) { toast(errMsg(e)); });
   }
   function closeThread() { if (TH && TH.unsub) TH.unsub(); TH = null; $("thread").hidden = true; }
   $("thClose").addEventListener("click", closeThread);
@@ -2247,13 +2291,14 @@ initShell();
   // ---- Silent Panic Signal: hold the shield 2s to silently send trusted contact a location alert ----
   $("trustedSave").addEventListener("click", function () {
     var v = $("eTrusted").value.replace(/[\s-]/g, "");
-    if (!v) { updateDoc(doc(db, "users", UID), { trustedContact: "" }).then(function () { ME.trustedContact = ""; toast("Trusted contact removed"); }).catch(function (e) { toast(errMsg(e)); }); return; }
+    if (!v) { Vault.savePrivate({ trustedContact: "" }).then(function () { ME.trustedContact = ""; toast("Trusted contact removed"); }).catch(function (e) { toast(errMsg(e)); }); return; }
     if (!PHONE_RE.test(v)) { toast("Enter a valid phone number"); return; }
-    updateDoc(doc(db, "users", UID), { trustedContact: v }).then(function () { ME.trustedContact = v; toast("Trusted contact saved 🛡"); }).catch(function (e) { toast(errMsg(e)); });
+    Vault.savePrivate({ trustedContact: v }).then(function () { ME.trustedContact = v; toast("Trusted contact saved 🛡"); }).catch(function (e) { toast(errMsg(e)); });
   });
   // ---- Safety Circle: trusted friends see a quick safe/check-in status from each other, never location ----
   function setCircleStatus(s) {
-    updateDoc(doc(db, "users", UID), { safetyStatus: s, safetyStatusAt: serverTimestamp() }).then(function () { ME.safetyStatus = s; ME.safetyStatusAt = { toMillis: function () { return Date.now(); } }; toast(s === "safe" ? "Status: Safe ✅" : "Status: Check-in chahiye 🔶"); renderCircle(); }).catch(function (e) { toast(errMsg(e)); });
+    ME.safetyStatus = s;
+    Vault.saveCircle(ME).then(function () { ME.safetyStatusAt = { toMillis: function () { return Date.now(); } }; toast(s === "safe" ? "Status: Safe ✅" : "Status: Check-in chahiye 🔶"); renderCircle(); }).catch(function (e) { toast(errMsg(e)); });
   }
   $("circleSafe") && $("circleSafe").addEventListener("click", function () { setCircleStatus("safe"); });
   $("circleCheckin") && $("circleCheckin").addEventListener("click", function () { setCircleStatus("checkin"); });
@@ -2263,12 +2308,11 @@ initShell();
     var mine = ME.circleMembers || [];
     if (!mine.length) { box.innerHTML = '<div class="st-note">Abhi koi Safety Circle member nahi. Kisi match ke chat me Block/Report menu se "Safety Circle me jodo" dabao.</div>'; return; }
     box.innerHTML = '<div class="st-note">Load ho raha hai...</div>';
-    Promise.all(mine.map(function (uid) { return getDoc(doc(db, "users", uid)).catch(function () { return null; }); })).then(function (docs) {
+    Promise.all(mine.map(function (uid) { return Vault.readCircle(uid).then(function (c) { return c ? userName(uid).then(function (n) { return { name: n, members: c.members || [], status: c.status }; }) : null; }); })).then(function (docs) {
       var rows = [];
       docs.forEach(function (d, i) {
-        if (!d || !d.exists || !d.exists()) return; var u = d.data();
-        if (!(u.circleMembers || []).includes(UID)) return; // mutual tabhi dikhega
-        var st = u.safetyStatus === "safe" ? "safe" : u.safetyStatus === "checkin" ? "checkin" : "unknown";
+        if (!d || d.members.indexOf(UID) < 0) return; var u = d; // mutual tabhi dikhega: unhone tumhe na joda ho to rules padhne hi nahi dete
+        var st = u.status === "safe" ? "safe" : u.status === "checkin" ? "checkin" : "unknown";
         rows.push('<div class="circle-row"><span>' + esc(u.name || "...") + '</span><span class="st ' + st + '">' + (st === "safe" ? "✅ Safe" : st === "checkin" ? "🔶 Check-in" : "— ") + '</span></div>');
       });
       box.innerHTML = rows.length ? rows.join("") : '<div class="st-note">Abhi koi mutual Safety Circle member nahi — unhe bhi tumhe jodna hoga.</div>';
@@ -2359,8 +2403,8 @@ initShell();
   // Pick up new versions by itself: if a newer build is published, reload (never during a call).
   (function () {
     var me = (document.querySelector('script[src*="app.js"]') || {}).src || "", mv = /v=([a-z0-9]+)/.exec(me); if (!mv) return;
-    function chk() { if (CALL) return; fetch("index.html", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) { var m = /app\.js\?v=([a-z0-9]+)/.exec(t); if (m && m[1] !== mv[1] && !CALL) location.reload(); }).catch(function () {}); }
-    setInterval(chk, 90000); document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") chk(); });
+    function chk() { if (CALL) return; if (isNativeApp || Date.now() - lastChk < 300000 || $("convo").classList.contains("open")) return; lastChk = Date.now(); fetch("v.txt", { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { t = t.trim(); if (/^[a-f0-9]{10}$/.test(t) && t !== mv[1] && !CALL && !$("convo").classList.contains("open")) location.reload(); }).catch(function () {}); }
+    var lastChk = Date.now(); setInterval(chk, 600000); document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") chk(); });
   })();
   // The Firebase web config is public by design (it only names the project; Firestore rules protect the data), so a copy
   // is built in. It is used if the file cannot be fetched (slow/blocked network, stale cache) so login never breaks.

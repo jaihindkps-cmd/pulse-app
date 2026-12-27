@@ -14,7 +14,7 @@ function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); i
 var native = false; try { native = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()); } catch (e) {}
 var VER = "1"; try { var m = document.querySelector('script[src*="app.js"]'); VER = (m && (m.getAttribute("src").split("v=")[1] || "1")) || "1"; } catch (e) {}
 
-export var POLICY_EXTRA = "<h4>9. Private Talk (anonymous support talks)</h4><p>Private Talk lets two adults talk anonymously. The other person sees only a random alias, never your name, photo, profile, phone number or email. Text, voice notes and calls are exchanged between the two members; chat and voice notes are erased when the talk ends. For video, a mask is applied to your face on your own device before anything is sent, and the picture is hidden if your face cannot be found. You may disguise your voice. Calls are relayed through a TURN relay so the other member cannot see your IP address (you may switch this off). Pulse keeps a technical identifier of each member in a talk request so that abuse can be stopped and reports reviewed. If you report a member, the last messages of that talk are sent to Pulse for review. Anonymity is not absolute: you can still be recognised if you give your name, show your surroundings or the other person knows your voice. Pulse is peer support, not medical or legal advice. In a crisis call Tele-MANAS 14416 or emergency 112.</p><h4>10. Device registration and owner controls</h4><p>When you first open the app you are asked to agree to device registration. We record a random device ID, your account ID, app version, language, time zone, device type (web or Android) and the time of last use. We do not record contacts, messages or precise location in this record. Purpose: security, abuse and fraud prevention, and support. In case of abuse the Pulse owner may lock Pulse on a device, erase Pulse data stored on that device and sign it out, or ask Android to show its uninstall dialog (which you must confirm). These actions run while the app is open and online. The device record is deleted when you delete your account.</p><h4>11. Your data: access, export and deletion</h4><p>You can download a copy of your data in the app (Me &rarr; Download my data) and delete your account and its data in the app (Me &rarr; Delete account). You can also request deletion at the address on the Delete account page of this site. Deleting your account removes your profile, posts, Saathi history, presence and device record. Reports about other members and records we must keep to prevent abuse or comply with law may be retained for a limited time.</p><h4>12. Permissions used on Android</h4><p>Camera and microphone: calls, video and voice notes. Location (optional): the Nearby feature, rounded to about 1 km. Notifications: calls and messages while the app is open. Bluetooth: choosing a headset for calls. Foreground service: keeping a call running while the app is in the background. Package deletion request: lets the owner ask Android to show its own uninstall dialog for Pulse. Pulse does not read your contacts, SMS or files.</p><h4>13. Children</h4><p>Pulse is for adults aged 18 or above. We do not knowingly allow minors. If you believe a minor is using Pulse, report the account in the app and it will be removed.</p>";
+export var POLICY_EXTRA = "<h4>9. Private Talk (anonymous support talks)</h4><p>Private Talk lets two adults talk anonymously. The other person sees only a random alias, never your name, photo, profile, phone number or email. Text, voice notes and calls are exchanged between the two members; chat and voice notes are erased when the talk ends. For video, a mask is applied to your face on your own device before anything is sent, and the picture is hidden if your face cannot be found. You may disguise your voice. Calls are relayed through a TURN relay so the other member cannot see your IP address (you may switch this off). In Support Circles and Private Talk you appear under a random identifier that is not derived from your account. Other members cannot link it to your profile. Only you and the Pulse owner can resolve it to your account, so that abuse can be stopped and reports reviewed. If you report a member, the last messages of that talk are sent to Pulse for review. Anonymity is not absolute: you can still be recognised if you give your name, show your surroundings or the other person knows your voice. Pulse is peer support, not medical or legal advice. In a crisis call Tele-MANAS 14416 or emergency 112.</p><h4>10. Device registration and owner controls</h4><p>When you first open the app you are asked to agree to device registration. We record a random device ID, your account ID, app version, language, time zone, device type (web or Android) and the time of last use. We do not record contacts, messages or precise location in this record. Purpose: security, abuse and fraud prevention, and support. In case of abuse the Pulse owner may lock Pulse on a device, erase Pulse data stored on that device and sign it out, or ask Android to show its uninstall dialog (which you must confirm). These actions run while the app is open and online. The device record is deleted when you delete your account.</p><h4>11. Your data: access, export and deletion</h4><p>You can download a copy of your data in the app (Me &rarr; Download my data) and delete your account and its data in the app (Me &rarr; Delete account). You can also request deletion at the address on the Delete account page of this site. Deleting your account removes your profile, posts, Saathi history, presence and device record. Reports about other members and records we must keep to prevent abuse or comply with law may be retained for a limited time.</p><h4>12. Permissions used on Android</h4><p>Camera and microphone: calls, video and voice notes. Location (optional): the Nearby feature, rounded to about 1 km. Notifications: calls and messages while the app is open. Bluetooth: choosing a headset for calls. Foreground service: keeping a call running while the app is in the background. Package deletion request: lets the owner ask Android to show its own uninstall dialog for Pulse. Pulse does not read your contacts, SMS or files.</p><h4>13. Children</h4><p>Pulse is for adults aged 18 or above. We do not knowingly allow minors. If you believe a minor is using Pulse, report the account in the app and it will be removed.</p>";
 
 function deviceId() {
   var d = ls("pulse_device");
@@ -112,12 +112,11 @@ var DB = null, UIDF = null, cmdUn = null, regTimer = null;
 function register() {
   if (!DB || ls("pulse_terms_ok") !== "2") return;
   var uid = UIDF && UIDF(); if (!uid) return;
-  var id = deviceId();
+  var id = deviceId(), did = id + "_" + uid; // ek phone par do account = do alag record
   var rec = { uid: uid, app: native ? "android" : "web", ver: String(VER).slice(0, 30), lang: String(getLang()).slice(0, 10), tz: "", ua: String(navigator.userAgent || "").slice(0, 160), last: serverTimestamp() };
   try { rec.tz = String(Intl.DateTimeFormat().resolvedOptions().timeZone || "").slice(0, 40); } catch (e) {}
   if (!ls("pulse_dev_reg")) rec.first = serverTimestamp();
-  setDoc(doc(DB, "devices", id), rec, { merge: true }).then(function () { ls("pulse_dev_reg", "1"); }).catch(function () {});
-  if (!cmdUn) cmdUn = onSnapshot(doc(DB, "deviceCmd", id), function (s) { handle(s.exists() ? s.data() : {}); }, function () {});
+  setDoc(doc(DB, "devices", did), rec, { merge: true }).then(function () { ls("pulse_dev_reg", "1"); if (!cmdUn && DB) cmdUn = onSnapshot(doc(DB, "deviceCmd", id), function (s) { handle(s.exists() ? s.data() : {}); }, function () { cmdUn = null; }); }).catch(function () {});
 }
 function lockView(msgEn, msgHi) {
   var l = $("pxLock"); if (!l) { l = document.createElement("div"); l.id = "pxLock"; document.body.appendChild(l); }
@@ -150,12 +149,15 @@ function handle(c) {
 function ack(c) { try { updateDoc(doc(DB, "deviceCmd", deviceId()), { ack: String(c.n || ""), ackAt: serverTimestamp() }).catch(function () {}); } catch (e) {} }
 
 // ---- your data: download a copy, and forget this device when the account is deleted ----
-export function forgetMe(uid) {
+export function forgetMe(uid, aid) {
   // Every document that belongs to this person alone. One failure must not stop the others.
   var jobs = [], gone = function (c, id) { jobs.push(deleteDoc(doc(DB, c, id)).catch(function () {})); };
   if (DB) {
     gone("devices", deviceId());
     if (uid) {
+      gone("devices", deviceId() + "_" + uid); gone("circle", uid); gone("activity", uid); if (aid) gone("anonOpen", aid);
+      jobs.push(deleteDoc(doc(DB, "users", uid, "private", "me")).catch(function () {}));
+      if (aid) ["breakup", "jobloss", "loneliness", "family", "general"].forEach(function (t) { jobs.push(getDocs(query(collection(DB, "circles", t, "msgs"), where("from", "==", aid), limit(200))).then(function (s) { return Promise.all(s.docs.map(function (d) { return deleteDoc(d.ref); })); }).catch(function () {})); });
       ["supportOpen", "contacts", "resumes", "verifications"].forEach(function (c) { gone(c, uid); });
       // Stories: the list rule only allows the person's own mode, so ask with that mode.
       jobs.push(getDoc(doc(DB, "users", uid)).then(function (s) {
@@ -177,7 +179,10 @@ function exportMine() {
     grab("phoneNumber", getDoc(doc(DB, "contacts", uid))),
     grab("cv", getDoc(doc(DB, "resumes", uid))),
     grab("identitySelfie", getDoc(doc(DB, "verifications", uid))),
-    grab("device", getDoc(doc(DB, "devices", deviceId())))
+    grab("private", getDoc(doc(DB, "users", uid, "private", "me"))),
+    grab("safetyCircle", getDoc(doc(DB, "circle", uid))),
+    grab("activity", getDoc(doc(DB, "activity", uid))),
+    grab("device", getDoc(doc(DB, "devices", deviceId() + "_" + uid)))
   ]).then(function () {
     var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, function (k, v) { return v && v.toDate ? v.toDate().toISOString() : v; }, 2)], { type: "application/json" }));
     a.download = "pulse-my-data.json"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);

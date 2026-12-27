@@ -1,12 +1,23 @@
 // Asli AI: Firebase AI Logic (Gemini Developer API). Client se seedha, koi server nahi.
-// Chalne ke liye Firebase console > AI Logic me "Get started" (Gemini Developer API) karna padta hai.
+// 2 Nov 2026 se Google ne AI Logic par App Check ZAROORI kar diya hai: bina App Check token har call 403 hoti hai.
+// Isliye firebase-config.json me "recaptchaKey" (reCAPTCHA Enterprise site key) chahiye. Tareeka: docs/AI-SETUP.md.
+// Key na ho to cloud AI band maana jaata hai aur Saathi apne internal dimaag (brain.js) se chalta hai.
 import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getLang } from "./i18n.js";
 
 var ai = null, good = null, lastError = null;
-var MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
+var MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]; // dono free tier (billing zaroori nahi)
 
-export function initAI(app) { try { ai = getAI(app, { backend: new GoogleAIBackend() }); } catch (e) { ai = null; lastError = e; } return !!ai; }
+export function initAI(app, cfg) {
+  ai = null; good = null; var key = cfg && cfg.recaptchaKey; if (!key) return false;
+  try { initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(key), isTokenAutoRefreshEnabled: true }); ai = getAI(app, { backend: new GoogleAIBackend() }); } catch (e) { ai = null; lastError = e; }
+  return !!ai;
+}
+// Lagatar 3 baar fail ho to 10 minute tak cloud ko mat chhedo: user ko har baar intezaar na karna pade.
+var fails = 0, restTill = 0;
+export function aiReady() { return !!ai && Date.now() > restTill; }
+function ok() { fails = 0; } function bad() { if (++fails >= 3) { fails = 0; restTill = Date.now() + 600000; } }
 export function aiError() { return lastError; }
 export function aiWorking() { return good; }
 // "denied" = Firebase AI Logic / Gemini API project par chalu nahi (console step), "net" = internet, "other" = baaki.
@@ -33,7 +44,7 @@ function order() { return good ? [good] : MODELS.slice(0, 2); }
 
 // history: [{role:"user"|"model", text}]; onPart(textSoFar) streaming ke liye
 export async function chat(system, history, onPart) {
-  if (!ai) throw lastError || new Error("AI shuru nahi hua");
+  if (!aiReady()) throw lastError || new Error("AI shuru nahi hua");
   var contents = history.map(function (m) { return { role: m.role, parts: [{ text: m.text }] }; }), err = null;
   for (var name of order()) {
     try {
@@ -45,21 +56,21 @@ export async function chat(system, history, onPart) {
         full += nx.value.text(); onPart && onPart(full);
       }
       if (!full.trim()) throw new Error("khaali jawab");
-      good = name; lastError = null; return full.trim();
+      good = name; lastError = null; ok(); return full.trim();
     } catch (e) { err = e; }
   }
-  lastError = err; throw err;
+  lastError = err; good = null; bad(); throw err;
 }
 
 export async function json(system, prompt) {
-  if (!ai) throw lastError || new Error("AI shuru nahi hua");
+  if (!aiReady()) throw lastError || new Error("AI shuru nahi hua");
   var err = null;
   for (var name of order()) {
     try {
       var r = await withTimeout(model(name, system, true).generateContent({ contents: [{ role: "user", parts: [{ text: prompt }] }] }), 25000, name);
       var t = r.response.text().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-      good = name; lastError = null; return JSON.parse(t);
+      good = name; lastError = null; ok(); return JSON.parse(t);
     } catch (e) { err = e; }
   }
-  lastError = err; throw err;
+  lastError = err; good = null; bad(); throw err;
 }

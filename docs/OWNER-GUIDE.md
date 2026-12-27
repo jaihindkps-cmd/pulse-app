@@ -17,13 +17,13 @@
 
 ## सुरक्षा
 - असली सुरक्षा Firestore rules (`firestore.rules`) में है। Client का कोड कोई भी पढ़ सकता है, उसे छुपाया नहीं जा सकता।
-- Rules का टेस्ट: `tests/rules` (emulator)। GitHub पर `Rules tests` workflow rules बदलने पर अपने-आप चलता है।
+- Rules का टेस्ट: `tests/rules` में `npm test` (सही काम चलें), `npm run attack` (64 हमले रुकें), `npm run e2e` (दो यूज़र, दो browser)। GitHub पर `Rules tests` workflow rules बदलने पर अपने-आप चलता है।
 - कोई API key, पासवर्ड या मालिक का ईमेल कभी किसी बाहरी जगह मत भेजो।
 
 ## अभी की सीमाएँ (Spark plan)
 - App बंद होने पर notification नहीं (Cloud Functions/FCM server चाहिए)।
 - Free TURN अस्थिर है। कॉल न जुड़े तो paid TURN लगाओ।
-- Auto-ban, server-side moderation, और यूज़र का raw uid छुपाना: Cloud Functions चाहिए।
+- Auto-ban और server-side moderation: server चाहिए। (गुमनाम हिस्से में uid अब random id के पीछे छुपा है।)
 - APK में Google login: Firebase में SHA-1 जोड़ना होगा।
 - Privacy/Terms text वकील से जँचवाओ (DPDP Act, 18+ नियम, रिमोट wipe की सहमति)।
 
