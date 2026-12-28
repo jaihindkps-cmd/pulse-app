@@ -17,3 +17,7 @@ jobs:
           if [ -f package.json ]; then npm ci && npm run build && (npm audit --omit=dev --audit-level=critical); rc=$((rc+$?)); fi
           if [ -f requirements.txt ]; then pip install -r requirements.txt && pip install pytest pip-audit && (pytest -q || [ $? -eq 5 ]) && pip-audit -r requirements.txt; rc=$((rc+$?)); fi
           exit $rc
+      # APK ki signing key 7 din tak na chhui jaye to GitHub use mita deta hai; roz chhoo kar zinda rakho.
+      - uses: actions/cache/restore@v4
+        if: always()
+        with: { path: ~/.android/debug.keystore, key: pulse-debug-keystore-v1 }

@@ -125,7 +125,7 @@ initShell();
   // Installed Android app: Google sign-in redirects out to Chrome, which has no saved login state
   // ("missing initial state" error). Hide it there; email + password login works fully in-app.
   var isNativeApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
-  if (isNativeApp) document.documentElement.classList.add("native-app"); // CSS hides #googleBtn + .auth-or (setMode resets inline styles, so CSS is the reliable way)
+  if (isNativeApp || window.pulseDesktop) document.documentElement.classList.add("native-app"); // CSS hides #googleBtn + .auth-or (setMode resets inline styles, so CSS is the reliable way)
   $("googleBtn").addEventListener("click", function () {
     if (!auth) { $("authErr").textContent = "The app isn't configured yet (firebase-config.json is empty)."; return; }
     var btn = this; btn.disabled = true; $("googleBtnLbl").textContent = "Connecting...";
@@ -1825,7 +1825,7 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
   function paintAv() { var a = $("pAv"); if (ME && ME.photo && JPEG.test(ME.photo)) { a.style.background = "center/cover url(" + ME.photo + ")"; a.textContent = ""; } }
 
   // ---- notifications (app background me ho tab) ----
-  function pushLocal(title, body) { try { if (document.hidden && window.Notification && Notification.permission === "granted") new Notification(title, { body: body, icon: "icon-192.png" }); } catch (e) {} }
+  function pushLocal(title, body) { try { if (document.hidden && window.Notification && Notification.permission === "granted") new Notification(title, { body: body, icon: "icons/icon-192.png" }); } catch (e) {} }
   $("notifBtn").addEventListener("click", function () { if (!window.Notification) { toast("Notifications are not supported here"); return; } Notification.requestPermission().then(function (p) { toast(p === "granted" ? "Notifications on 🔔" : "Notifications blocked"); }); });
 
   // ---- policy, language, delete ----

@@ -1,0 +1,41 @@
+name: Pulse Windows app banao
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main, "auto/windows-app"]
+    paths: ["desktop/**", ".github/workflows/windows.yml"]
+permissions: { contents: write }
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci && npm run dist
+        working-directory: desktop
+      - name: Install karke asli exe chalao aur jaancho
+        shell: pwsh
+        run: |
+          Start-Process desktop/dist/Pulse-Setup.exe -ArgumentList "/S" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\pulse-desktop\Pulse.exe"
+          if (!(Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Pulse.exe | Select-Object -First 1).FullName }
+          New-Item -ItemType Directory -Force shot | Out-Null
+          foreach ($t in @(@($exe, "setup"), @((Resolve-Path desktop/dist/Pulse-Portable.exe).Path, "portable"))) {
+            $p = Start-Process $t[0] -ArgumentList "--smoke=$PWD\shot\$($t[1])" -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw "$($t[1]): app band nahi hui" }
+            $j = Get-Content "shot\$($t[1]).json" -Raw; Write-Output "SMOKE $($t[1]) $j"
+            if (!(($j | ConvertFrom-Json).ok)) { throw "$($t[1]): jaanch fail" }
+          }
+          Get-ChildItem desktop/dist/*.exe | Get-FileHash | ForEach-Object { "SHA256 $($_.Hash) $(Split-Path $_.Path -Leaf)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pulse-windows-check, path: shot }
+      - name: Release me daalo (tag "windows"; APK wali "latest" release alag rehti hai)
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view windows >/dev/null 2>&1 || gh release create windows --title "Pulse for Windows" --notes "Windows 10/11 (64-bit). Pulse-Setup.exe install karta hai, Pulse-Portable.exe bina install chalta hai. Ye code-signed nahi hai, isliye Windows pehli baar chetavani dikhayega." --latest=false
+          gh release upload windows desktop/dist/Pulse-Setup.exe desktop/dist/Pulse-Portable.exe --clobber
