@@ -67,6 +67,8 @@ jobs:
           # Kram: PULSE_ secret, phir purani cache wali key, phir Play wali key (cache 7 din baad mit sakti hai, secret nahi)
           if [ -z "$KEYSTORE_B64" ] && [ "$CACHE_HIT" != "true" ] && [ -n "$A_B64" ]; then export KEYSTORE_B64="$A_B64" KEYSTORE_PASSWORD="$A_PASS" KEY_ALIAS="$A_ALIAS" KEY_PASSWORD="$A_KPASS"; fi
           if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pulse.jks"; export KEYSTORE_PATH="$RUNNER_TEMP/pulse.jks"; fi
+          # Cache wali key ka pata Gradle ko saaf batao. Pehle wo ise dhoondh nahi pata tha aur har build me nayi key bana leta tha.
+          if [ -z "$KEYSTORE_PATH" ]; then export KEYSTORE_PATH="$HOME/.android/debug.keystore" KEYSTORE_PASSWORD=android KEY_ALIAS=androiddebugkey KEY_PASSWORD=android; fi
           cd mobile/android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
