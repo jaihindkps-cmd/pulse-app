@@ -11,6 +11,8 @@ const indexPath = path.join(__dirname, "..", "public", "index.html");
 const appJs = fs.readFileSync(appJsPath);
 const hash = crypto.createHash("sha256").update(appJs).digest("hex").slice(0, 10);
 
+fs.writeFileSync(path.join(__dirname, "..", "public", "v.txt"), hash + "\n"); // khula hua web app isi chhoti file se naya version pehchanta hai
+
 let html = fs.readFileSync(indexPath, "utf8");
 const tag = /src="app\.js(?:\?v=[a-f0-9]+)?"/;
 if (!tag.test(html)) {

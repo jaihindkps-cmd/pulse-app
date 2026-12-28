@@ -17,13 +17,13 @@
 
 ## सुरक्षा
 - असली सुरक्षा Firestore rules (`firestore.rules`) में है। Client का कोड कोई भी पढ़ सकता है, उसे छुपाया नहीं जा सकता।
-- Rules का टेस्ट: `tests/rules` (emulator)। GitHub पर `Rules tests` workflow rules बदलने पर अपने-आप चलता है।
+- Rules का टेस्ट: `tests/rules` में `npm test` (सही काम चलें), `npm run attack` (70 हमले रुकें), `npm run e2e` (दो यूज़र, दो browser)। GitHub पर `Rules tests` workflow rules बदलने पर अपने-आप चलता है।
 - कोई API key, पासवर्ड या मालिक का ईमेल कभी किसी बाहरी जगह मत भेजो।
 
 ## अभी की सीमाएँ (Spark plan)
-- App बंद होने पर notification नहीं (Cloud Functions/FCM server चाहिए)।
+- App बंद होने पर notification नहीं, जब तक नीचे वाला छोटा server चालू न हो।
 - Free TURN अस्थिर है। कॉल न जुड़े तो paid TURN लगाओ।
-- Auto-ban, server-side moderation, और यूज़र का raw uid छुपाना: Cloud Functions चाहिए।
+- Auto-ban और server-side moderation: server चाहिए। (गुमनाम हिस्से में uid अब random id के पीछे छुपा है।)
 - APK में Google login: Firebase में SHA-1 जोड़ना होगा।
 - Privacy/Terms text वकील से जँचवाओ (DPDP Act, 18+ नियम, रिमोट wipe की सहमति)।
 
@@ -34,3 +34,20 @@
 4. Screenshot-block: talk के दौरान screenshot काला आए।
 5. Admin पेज: Google login, Lock, Unlock।
 6. Install बैनर (Chrome), ऑफ़लाइन खोलना।
+
+## सिर्फ़ मालिक कर सकता है (इसी क्रम में)
+1. **Saathi का online AI:** reCAPTCHA Enterprise key। कदम `docs/AI-SETUP.md` में।
+2. **APK की पक्की चाबी:** GitHub → Settings → Secrets → Actions में `PULSE_KEYSTORE_B64`, `PULSE_KEYSTORE_PASSWORD`, `PULSE_KEY_ALIAS`। चाबी एक बार बनाओ और दो जगह संभालकर रखो: खो गई तो पुराने फ़ोन पर update नहीं जाएगा।
+   ```
+   keytool -genkeypair -v -keystore pulse.jks -alias pulse -keyalg RSA -keysize 4096 -validity 10000
+   base64 -w0 pulse.jks        (यही PULSE_KEYSTORE_B64 है)
+   ```
+3. **बंद app पर notification और भरोसेमंद call:**
+   - Firebase console → Project settings → Android app `google-services.json` → GitHub secret `GOOGLE_SERVICES_JSON`।
+   - Google Cloud → IAM → नया service account, सिर्फ़ दो role: "Firebase Cloud Messaging API Admin" और "Cloud Datastore User" → JSON key।
+   - Cloudflare (मुफ़्त account): `cd server`, `npx wrangler login`, `npx wrangler secret put SA_JSON`। Call के लिए Cloudflare Realtime → TURN key → `TURN_KEY_ID`, `TURN_KEY_TOKEN` भी secret में। फिर `npx wrangler deploy`।
+   - जो पता मिले उसे `public/firebase-config.json` में `"server": "https://..."` लिखो।
+4. **शिकायत का संपर्क:** एक support email चुनो (अपना निजी email नहीं), वह privacy और security page पर लगेगा।
+5. **वकील** से Terms/Privacy, और 10,000 यूज़र से पहले बाहर की security company से audit।
+
+JSON key, keystore या password कभी repo या chat में मत डालो।

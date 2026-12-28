@@ -8,6 +8,7 @@ permissions:
   contents: write                # GitHub Release banane/upload karne ke liye zaroori
 jobs:
   apk:
+    timeout-minutes: 30
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -25,10 +26,17 @@ jobs:
           cp -r public/. mobile/www/
           echo "{\"sha\":\"$(git rev-parse --short HEAD)\"}" > mobile/www/version.json
       - name: Install aur sync
-        run: cd mobile && npm ci && npx cap sync android
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          cd mobile && npm ci
+          # Push plugin sirf tab jab Firebase ki google-services.json secret me ho; warna app bina push ke pehle jaisa banta hai
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; npm install --no-save @capacitor/push-notifications@^8; fi
+          npx cap sync android
       # Secrets na hon to bhi har build SAME key se sign ho: debug keystore ko Actions cache me rakh lo.
       # Isse naya APK purane app ke upar install hota hai (uninstall nahi, login nahi jaata).
       - name: Stable signing key (cache)
+        id: keycache
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -50,7 +58,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.PULSE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.PULSE_KEYSTORE_PASSWORD }}
+          CACHE_HIT: ${{ steps.keycache.outputs.cache-hit }}
+          A_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          A_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          A_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          A_KPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          # Kram: PULSE_ secret, phir purani cache wali key, phir Play wali key (cache 7 din baad mit sakti hai, secret nahi)
+          if [ -z "$KEYSTORE_B64" ] && [ "$CACHE_HIT" != "true" ] && [ -n "$A_B64" ]; then export KEYSTORE_B64="$A_B64" KEYSTORE_PASSWORD="$A_PASS" KEY_ALIAS="$A_ALIAS" KEY_PASSWORD="$A_KPASS"; fi
           if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pulse.jks"; export KEYSTORE_PATH="$RUNNER_TEMP/pulse.jks"; fi
           cd mobile/android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
@@ -63,9 +78,14 @@ jobs:
         run: |
           SHA="$(git rev-parse --short HEAD)"
           cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "pulse-${SHA}.apk"
+          # Kya ye purane APK ke upar install hoga? Dono ki signing key milao aur saaf likho.
+          AS="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"; cert() { "$AS" verify --print-certs "$1" 2>/dev/null | grep -m1 'SHA-256 digest' | awk '{print $NF}'; }
+          mkdir -p old && gh release download latest --repo "${{ github.repository }}" --pattern '*.apk' --dir old 2>/dev/null || true
+          OLDC="$(for f in old/*.apk; do [ -f "$f" ] && cert "$f"; done | head -1)"; NEWC="$(cert "pulse-${SHA}.apk")"; echo "SIGN old=$OLDC new=$NEWC"
+          if [ -z "$OLDC" ]; then UP="Purani APK nahi mili, tulna nahi hui."; elif [ "$OLDC" = "$NEWC" ]; then UP="Purane app ke upar seedha install hoga."; else UP="SIGNING KEY BADAL GAYI: pehle purana app uninstall karna padega."; fi; echo "$UP"
           gh release delete latest --yes --cleanup-tag --repo "${{ github.repository }}" 2>/dev/null || true
           gh release create latest "pulse-${SHA}.apk" \
             --repo "${{ github.repository }}" \
             --title "Pulse — latest build ($(date -u +%Y-%m-%d))" \
-            --notes "Khud-ba-khud bana APK, commit ${SHA} se. Ye ek debug build hai (testing ke liye, Play Store signed nahi)." \
+            --notes "Khud-ba-khud bana APK, commit ${SHA} se. Ye ek debug build hai (testing ke liye, Play Store signed nahi). ${UP}" \
             --latest

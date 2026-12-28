@@ -1,0 +1,6 @@
+name = "pulse-server"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+[vars]
+PROJECT_ID = "pulse-704e7"
+ORIGINS = "https://pulse-704e7.web.app,https://pulse-704e7.firebaseapp.com,https://localhost"
