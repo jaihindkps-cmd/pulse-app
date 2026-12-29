@@ -15,14 +15,16 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AudioRoutePlugin.class);
         super.onCreate(savedInstanceState);
-        // Back during a call minimizes Pulse (like WhatsApp) instead of closing it and ending the call.
+        // Back never closes Pulse: it closes the top layer, then minimizes.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 if (CallService.running) { moveTaskToBack(true); return; }
-                setEnabled(false);
-                getOnBackPressedDispatcher().onBackPressed();
-                setEnabled(true);
+                // Pehle page se poochho: chat, photo ya tab khula ho to wahi band hota hai. Kuch na ho to Home jaisa,
+                // app band nahi hoti, isliye wapas aane par turant wahin milti hai.
+                WebView w = getBridge() == null ? null : getBridge().getWebView();
+                if (w == null) { moveTaskToBack(true); return; }
+                w.evaluateJavascript("!!(window.__pulseBack&&window.__pulseBack())", v -> { if (!"true".equals(v)) moveTaskToBack(true); });
             }
         });
     }

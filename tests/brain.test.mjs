@@ -27,5 +27,6 @@ n++; r = await B.wiki("Mahatma Gandhi", false, fk({ title: "Mahatma Gandhi", ext
 n++; r = await B.wiki("Kshiteesh Pulse", false, fk({ title: "Something else", extract: long, fullurl: "u" })); if (r) { bad++; console.log("FAIL wiki should reject unrelated"); }
 await t("mujhe bahut stress hai", /sorry|Breathe|alone/, false, B.after); await t("tum kaun ho", "not a person", false, B.after); await t("quantum tunnelling kaise kaam karta hai", /won't guess/, false, B.after); await t("नमस्ते", "नमस्ते", true, B.after);
 await t("message edit kaise kare", /15 minutes/); await t("message hatao sabke liye", /48 hours/); await t("chat backup kaise kare", /passphrase/); await t("naya phone liya purani chat kaise milegi", /passphrase/); await t("disappearing messages kaise on kare", /vanish/); await t("is my chat encrypted", /private groups/);
+await t("poll kaise banaye", /📊/); await t("username kaise set kare", /QR/); await t("app lock kaise lagaye", /PIN/); await t("follow kaise kare", /Following/); await t("message schedule kaise kare", /Send later/);
 n++; if (B.shared("Rahul ne kya kaha", ctx(false)) !== null) { bad++; console.log("FAIL shared leaks private data"); }
 console.log(bad ? "BRAIN FAILURES: " + bad + "/" + n : "BRAIN TESTS PASSED: " + n); process.exit(bad ? 1 : 0);

@@ -11,6 +11,8 @@ var OLD = ["trustedContact", "saathiMemory", "circleMembers", "safetyStatus", "s
 function ref() { return doc.apply(null, [DB].concat([].slice.call(arguments))); }
 function read(r) { return getDoc(r).then(function (s) { return s.exists() ? s.data() : null; }); }
 
+export function hasOld(d) { return OLD.some(function (k) { return d[k] !== undefined; }); }
+export function takeOld(from, ME) { OLD.forEach(function (k) { if (from[k] !== undefined) ME[k] = from[k]; }); }
 // Niji data laao aur ME me jodo. Purane app ne jo public profile me chhoda tha use yahan laakar wahan se mita do (ek hi baar).
 export function load(db, uid, ME) {
   flush(); DB = db; U = uid;

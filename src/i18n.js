@@ -118,7 +118,7 @@ var MORE_HI = [
 var lang = "en";
 try { lang = localStorage.getItem("pulse_lang") || "en"; } catch (e) {}
 export function getLang() { return lang; }
-export function setLang(l) { try { localStorage.setItem("pulse_lang", l); } catch (e) {} location.reload(); }
+export function setLang(l) { try { localStorage.setItem("pulse_lang", l); sessionStorage.setItem("pulse_skip", String(Date.now())); } catch (e) {} location.reload(); }
 
 var list = null;
 function build() {

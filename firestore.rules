@@ -28,7 +28,7 @@ service cloud.firestore {
     }
     function userKeys() {
       return ['name','age','city','work','about','looking','mode','gender','seeking','hidden','consentV','consentAt','createdAt','creator','verified','verifyPending',
-        'photo','interests','pk','lastSeen','saathiVoice','cvName','refBy','trustedContact','saathiMemory','circleMembers','safetyStatus','safetyStatusAt',
+        'photo','interests','pk','un','lastSeen','saathiVoice','cvName','refBy','trustedContact','saathiMemory','circleMembers','safetyStatus','safetyStatusAt',
         'ageMax','ageMin','cabout','community','company','csite','desig','diet','edu','exp','field','height','jobType','managed','marital','notice','prefCity','religion','resume','role','skills','tongue',
         'cPosts','cMsgs','cSwipes','cMatches','cApps','cJobs','cCalls','cSongs','cRooms','cAi','cStatus','cDuets','cFeedback','cSupport'];
     }
@@ -46,6 +46,54 @@ service cloud.firestore {
     // requirement and never had a gender set — don't lock such users out of editing the rest of their profile.
     function genderOkForUpdate(data, old) { return genderOkFor(data) || old.get('gender', '').size() == 0; }
 
+    // @username: naam sirf uska jiske paas handles/{naam} ki parchi hai. Do logon ka ek naam ho hi nahi sakta.
+    function ownsHandle(h) { return h is string && h.matches('[a-z0-9_]{3,20}') && getAfter(/databases/$(database)/documents/handles/$(h)).data.uid == me(); }
+    match /handles/{h} {
+      allow get: if signedIn();
+      allow create: if signedIn() && notBanned() && h.matches('[a-z0-9_]{3,20}') && (isAdmin() || !h.matches('.*(pulse|admin|support|official|saathi|helpdesk).*'))
+        && request.resource.data.keys().hasOnly(['uid', 'at']) && request.resource.data.uid == me() && request.resource.data.at == now()
+        && getAfter(/databases/$(database)/documents/users/$(me())).data.get('un', '') == h;
+      allow delete: if loggedIn() && resource.data.uid == me();
+    }
+    // Follow: "kaun kise follow karta hai" sirf unhi do logon ko dikhta hai, kisi teesre ko nahi.
+    match /follows/{id} {
+      allow get: if signedIn() && inPair(id);
+      allow list: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if signedIn() && notBanned() && request.resource.data.keys().hasOnly(['from', 'to', 'createdAt']) && request.resource.data.createdAt == now()
+        && request.resource.data.from == me() && request.resource.data.to != me() && id == me() + '_' + request.resource.data.to
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.to)) && !isBlocked(request.resource.data.to, me());
+      allow delete: if signedIn() && inPair(id); // hatana dono kar sakte hain: apna follow, ya apna follower
+    }
+    // Suchna (like, comment, follow, mention). Bhejne wala wahi likh sakta hai jo usne sach me kiya hai.
+    match /notices/{uid}/items/{id} {
+      allow read, delete: if loggedIn() && uid == me();
+      allow create, update: if signedIn() && notBanned() && uid != me() && !isBlocked(uid, me())
+        && request.resource.data.keys().hasOnly(['k', 'from', 'name', 'pid', 't', 'at']) && request.resource.data.at == now()
+        && request.resource.data.from == me() && request.resource.data.name == myName() && txt(request.resource.data, 't', 80)
+        && id == request.resource.data.k + '_' + me() + '_' + request.resource.data.get('pid', 'x') && (request.resource.data.k == 'fol' ? (
+             !('pid' in request.resource.data) && existsAfter(/databases/$(database)/documents/follows/$(me() + '_' + uid)))
+           : (request.resource.data.pid.matches('[A-Za-z0-9]{8,40}') && (
+             request.resource.data.k == 'men' ? get(/databases/$(database)/documents/posts/$(request.resource.data.pid)).data.uid == me()
+             : (request.resource.data.k in ['like', 'cmt'] && get(/databases/$(database)/documents/posts/$(request.resource.data.pid)).data.uid == uid))));
+    }
+    // Chhota note (60 akshar, 24 ghante): sirf jinse match hai unhe dikhta hai.
+    match /notes/{uid} {
+      allow get: if signedIn() && (uid == me() || exists(/databases/$(database)/documents/matches/$(uid < me() ? uid + '_' + me() : me() + '_' + uid)));
+      allow create, update: if signedIn() && uid == me() && notBanned() && request.resource.data.keys().hasOnly(['text', 'at']) && request.resource.data.at == now()
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 60;
+      allow delete: if loggedIn() && uid == me();
+    }
+    // Account hatate waqt apni har comment, vote aur status-view dhoondhne ke liye. Sirf apni.
+    match /{path=**}/comments/{c} { allow list: if signedIn() && resource.data.uid == me(); }
+    match /{path=**}/votes/{c} { allow list: if signedIn() && resource.data.u == me(); }
+    match /{path=**}/views/{c} { allow list: if signedIn() && resource.data.u == me(); }
+    // Poll ka vote: id = message + uid. Server ko sirf number dikhta hai (kaun sa vikalp), sawal encrypted message me hai.
+    function voteOk(id) {
+      return request.resource.data.keys().hasOnly(['m', 'u', 'o', 'at']) && request.resource.data.u == me() && request.resource.data.at == now()
+        && request.resource.data.m is string && request.resource.data.m.matches('[A-Za-z0-9]{1,40}') && id == request.resource.data.m + '_' + me()
+        && request.resource.data.o is int && request.resource.data.o >= 0 && request.resource.data.o < 10;
+    }
+
     // Profile: sab logged-in log dekh sakte hain, sirf apni badal sakte hain. 18+ zaroori.
     match /users/{uid} {
       allow get: if loggedIn() && (uid == me() || signedIn());
@@ -59,7 +107,7 @@ service cloud.firestore {
         && request.resource.data.get('city', '').size() <= 40
         && request.resource.data.get('work', '').size() <= 60
         && request.resource.data.get('about', '').size() <= 300
-        && genderOkFor(request.resource.data)
+        && genderOkFor(request.resource.data) && request.resource.data.get('un', '') == ''
         && (request.resource.data.get('creator', false) == false || isAdmin())
         && (isAdmin() || (request.resource.data.get('verified', false) == false && request.resource.data.get('verifyPending', false) == false));
       // Normal self-edit (full profile, own uid only) OR admin flipping ONLY the verified/
@@ -72,6 +120,7 @@ service cloud.firestore {
           && (request.resource.data.name == resource.data.name || nameOk(request.resource.data.name))
           && jpegOrEmpty(request.resource.data.get('photo', ''))
           && request.resource.data.age == resource.data.age
+          && (request.resource.data.get('un', '') == resource.data.get('un', '') || request.resource.data.get('un', '') == '' || ownsHandle(request.resource.data.un))
           && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
           && request.resource.data.get('city', '').size() <= 40
           && request.resource.data.get('work', '').size() <= 60
@@ -102,6 +151,15 @@ service cloud.firestore {
         allow create, update: if signedIn() && uid == me() && d == 'me'
           && request.resource.data.keys().hasOnly(['trustedContact', 'saathiMemory', 'updatedAt'])
           && txt(request.resource.data, 'trustedContact', 16) && txt(request.resource.data, 'saathiMemory', 600);
+      }
+
+      // Chat list ki pasand (pin, mute, archive): sirf maalik.
+      match /private/prefs {
+        allow create, update: if signedIn() && uid == me() && request.resource.data.keys().hasOnly(['j', 'at']) && txt(request.resource.data, 'j', 12000);
+      }
+      match /saved/{pid} {
+        allow read, delete: if loggedIn() && uid == me();
+        allow create: if signedIn() && uid == me() && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == now();
       }
 
       // Chat ki chaabi ka backup: phone par hi passphrase se band hokar aata hai. Passphrase server ko kabhi nahi milta.
@@ -160,13 +218,24 @@ service cloud.firestore {
       allow create: if signedIn() && notBanned() && request.resource.data.uid == me()
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
         && request.resource.data.name == myName() && request.resource.data.createdAt == now()
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'mode', 'text', 'photo', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'mode', 'text', 'photo', 'bg', 'ai', 'createdAt'])
+        && (!('ai' in request.resource.data) || request.resource.data.ai == true)
+        && (!('bg' in request.resource.data) || (request.resource.data.bg is int && request.resource.data.bg >= 0 && request.resource.data.bg < 8))
         && request.resource.data.mode == myMode()
         && request.resource.data.get('text', '').size() <= 150
         && request.resource.data.get('photo', '').size() <= 400000
         && request.resource.data.get('photo', '').matches('^$|data:image/jpeg;base64,[A-Za-z0-9+/=]+')
         && (request.resource.data.get('text', '').size() > 0 || request.resource.data.get('photo', '').size() > 0);
       allow delete: if signedIn() && (resource.data.uid == me() || isAdmin());
+      // Kisne dekha: sirf status wale ko (aur khud ko) dikhta hai.
+      match /views/{u} {
+        allow read: if signedIn() && (u == me() || get(/databases/$(database)/documents/stories/$(id)).data.uid == me());
+        allow create, update: if signedIn() && u == me() && notBanned() && request.resource.data.keys().hasOnly(['u', 'name', 'e', 'at'])
+          && request.resource.data.u == me() && request.resource.data.name == myName() && request.resource.data.at == now()
+          && request.resource.data.get('e', '') in ['', '❤️', '😂', '😮', '😢', '👍', '🙏', '🔥']
+          && exists(/databases/$(database)/documents/stories/$(id)) && !isBlocked(get(/databases/$(database)/documents/stories/$(id)).data.uid, me());
+        allow delete: if loggedIn() && (u == me() || get(/databases/$(database)/documents/stories/$(id)).data.uid == me());
+      }
     }
 
     // Silent panic-signal log: write-only by the sender, readable by them or an admin (safety oversight), never by anyone else.
@@ -179,20 +248,52 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Feed
+    // Feed: text, photo, poll, tag, repost. Har log sirf apna like/reaction/vote chhoo sakta hai.
+    function small(l, i, n) { return l.size() <= i || (l[i] is string && l[i].size() > 0 && l[i].size() <= n); }
+    function tagsOk(d) { return !('tags' in d) || (d.tags is list && d.tags.size() <= 5 && small(d.tags, 0, 30) && small(d.tags, 1, 30) && small(d.tags, 2, 30) && small(d.tags, 3, 30) && small(d.tags, 4, 30)); }
     match /posts/{id} {
       allow read: if signedIn();
       allow create: if signedIn() && notBanned() && request.resource.data.uid == me()
-        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'likedBy', 'createdAt'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 500
+        && (request.resource.data.text.size() > 0 || 'img' in request.resource.data || 'qid' in request.resource.data)
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'likedBy', 'createdAt', 'img', 'poll', 'tags', 'ai', 'qid'])
         && request.resource.data.name == myName() && request.resource.data.createdAt == now()
-        && request.resource.data.likedBy.size() == 0;
-      // sirf apna like jodna ya hatana
+        && request.resource.data.likedBy.size() == 0
+        && (!('img' in request.resource.data) || (request.resource.data.img is string && request.resource.data.img.size() <= 170000 && request.resource.data.img.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')))
+        && (!('poll' in request.resource.data) || (request.resource.data.poll is list && request.resource.data.poll.size() >= 2 && request.resource.data.poll.size() <= 4
+              && small(request.resource.data.poll, 0, 60) && small(request.resource.data.poll, 1, 60) && small(request.resource.data.poll, 2, 60) && small(request.resource.data.poll, 3, 60)))
+        && tagsOk(request.resource.data) && (!('ai' in request.resource.data) || request.resource.data.ai == true)
+        && (!('qid' in request.resource.data) || (request.resource.data.qid is string && request.resource.data.qid.matches('[A-Za-z0-9]{1,40}') && exists(/databases/$(database)/documents/posts/$(request.resource.data.qid))));
+      // sirf apna like / reaction jodna ya hatana
       allow update: if signedIn() && notBanned()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy', 'rx'])
         && request.resource.data.likedBy.toSet().difference(resource.data.likedBy.toSet())
-             .union(resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet())).hasOnly([me()]);
+             .union(resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet())).hasOnly([me()])
+        && request.resource.data.get('rx', {}).diff(resource.data.get('rx', {})).affectedKeys().hasOnly([me()])
+        && request.resource.data.get('rx', {}).get(me(), '❤️') in ['❤️', '😂', '😮', '😢', '👍', '🙏', '🔥'];
+      // poll: ek insaan ek vote (badal sakta hai)
+      allow update: if signedIn() && notBanned() && 'poll' in resource.data
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pv'])
+        && request.resource.data.pv.diff(resource.data.get('pv', {})).affectedKeys().hasOnly([me()])
+        && (!(me() in request.resource.data.pv) || (request.resource.data.pv[me()] is int && request.resource.data.pv[me()] >= 0 && request.resource.data.pv[me()] < resource.data.poll.size()));
+      // apni post badalna: "edited" nishaan zaroori
+      allow update: if signedIn() && notBanned() && resource.data.uid == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'tags', 'editedAt']) && request.resource.data.editedAt == now()
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500 && tagsOk(request.resource.data);
+      // comment ki ginti: tabhi badhti/ghatti hai jab usi waqt sach me comment jude/hate
+      allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cc', 'lc']) && request.resource.data.lc is string
+        && (request.resource.data.cc == resource.data.get('cc', 0) + 1
+             ? (!exists(cm(id, request.resource.data.lc)) && existsAfter(cm(id, request.resource.data.lc)))
+             : (request.resource.data.cc == resource.data.get('cc', 0) - 1 && exists(cm(id, request.resource.data.lc)) && !existsAfter(cm(id, request.resource.data.lc))));
       allow delete: if signedIn() && (resource.data.uid == me() || isAdmin());
+      function cm(p, c) { return /databases/$(database)/documents/posts/$(p)/comments/$(c); }
+      match /comments/{c} {
+        allow read: if signedIn();
+        allow create: if signedIn() && notBanned() && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'createdAt']) && request.resource.data.createdAt == now()
+          && request.resource.data.uid == me() && request.resource.data.name == myName() && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300
+          && !isBlocked(get(/databases/$(database)/documents/posts/$(id)).data.uid, me()) && getAfter(/databases/$(database)/documents/posts/$(id)).data.lc == c && paced('cmt', 3);
+        allow delete: if signedIn() && (resource.data.uid == me() || isAdmin() || get(/databases/$(database)/documents/posts/$(id)).data.uid == me());
+      }
     }
 
     // Calls: one ringing/ended marker per match so the other phone rings reliably (the offer itself travels in the match's messages)
@@ -246,6 +347,10 @@ service cloud.firestore {
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) && request.resource.data.members.size() <= 60
           && request.resource.data.members.toSet().difference(resource.data.members.toSet())
                .union(resource.data.members.toSet().difference(request.resource.data.members.toSet())).hasOnly([me()]))
+        // apna tag (jaise "Goalkeeper"): sirf apna
+        || (me() in resource.data.members && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mt'])
+          && request.resource.data.mt.diff(resource.data.get('mt', {})).affectedKeys().hasOnly([me()]) && txt(request.resource.data.mt, me(), 20))
+        || (resource.data.host == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pin']) && txt(request.resource.data, 'pin', 40))
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastFrom'])
             && me() in resource.data.members && request.resource.data.lastFrom == me()
             && request.resource.data.get('lastText', '').size() <= 60));
@@ -261,6 +366,14 @@ service cloud.firestore {
               ? (request.resource.data.text.size() <= 3500 && request.resource.data.text.matches('e2g1:[A-Za-z0-9+/=:]+') && request.resource.data.k.keys().size() <= 60
                  && get(/databases/$(database)/documents/groups/$(gid)).data.members.toSet().hasAll(request.resource.data.k.keys()))
               : request.resource.data.text.size() <= 500);
+        allow update: if signedIn() && notBanned() && isMember(gid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([me()]) && txt(request.resource.data.reactions, me(), 8);
+        allow delete: if signedIn() && (resource.data.from == me() || get(/databases/$(database)/documents/groups/$(gid)).data.host == me());
+      }
+      match /votes/{id} {
+        allow read: if signedIn() && isMember(gid);
+        allow create, update: if signedIn() && notBanned() && isMember(gid) && voteOk(id);
+        allow delete: if loggedIn() && resource.data.u == me();
       }
       // Who is in the voice room right now (heartbeat doc per person).
       match /live/{u} {
@@ -302,7 +415,8 @@ service cloud.firestore {
         && swipeLike(request.resource.data.users[1], request.resource.data.users[0]);
       allow update: if signedIn() && me() in resource.data.users && txt(request.resource.data, 'lastText', 6000)
         // sirf aakhri message ki jaankari, ya apna "likh raha hoon" / "dekh liya" nishaan
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastFrom', 'typing_' + me(), 'seen_' + me(), 'ttl', 'ttlBy', 'aiOk_' + me()])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastFrom', 'typing_' + me(), 'seen_' + me(), 'ttl', 'ttlBy', 'pin', 'pinBy', 'aiOk_' + me()])
+        && txt(request.resource.data, 'pin', 40) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['pin', 'pinBy']) || request.resource.data.pinBy == me())
         && (!('ttl' in request.resource.data) || request.resource.data.ttl in [0, 86400, 604800, 7776000])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ttl', 'ttlBy']) || request.resource.data.ttlBy == me())
         && (request.resource.data.get('aiOk_' + me(), false) is bool)
@@ -314,7 +428,11 @@ service cloud.firestore {
         allow read: if signedIn() && inPair(mid);
         allow create: if signedIn() && inPair(mid)
           && notBanned() && request.resource.data.from == me()
-          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'replyTo', 'img', 'aud', 'dur', 'call', 'med', 'exp', 'fwd'])
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'replyTo', 'img', 'aud', 'dur', 'call', 'med', 'exp', 'fwd', 'file', 'fn', 'vo'])
+          // document: sirf encrypted roop me, naam bhi encrypted. Ek baar dekhne wali photo: 'vo'
+          && (!('file' in request.resource.data) || (request.resource.data.file is string && request.resource.data.file.size() <= 620000 && request.resource.data.file.matches('e2m1:[A-Za-z0-9+/=:]+')
+              && request.resource.data.fn is string && request.resource.data.fn.size() <= 1200 && request.resource.data.fn.matches('e2e1:[A-Za-z0-9+/=:]+')))
+          && (!('vo' in request.resource.data) || (request.resource.data.vo == true && request.resource.data.img.matches('e2m1:.*')))
           && (!('exp' in request.resource.data) || (request.resource.data.exp is timestamp && request.resource.data.exp > now() && request.resource.data.exp <= now() + duration.value(91, 'd')))
           && (!('fwd' in request.resource.data) || request.resource.data.fwd == true)
           && request.resource.data.createdAt == now()
@@ -346,7 +464,7 @@ service cloud.firestore {
         // Edit: sirf apna text, 15 minute tak, aur "edited" ka nishaan chhupaya nahi ja sakta.
         allow update: if signedIn() && inPair(mid) && notBanned() && resource.data.from == me()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
-          && !resource.data.keys().hasAny(['img', 'aud', 'call', 'med', 'del'])
+          && !resource.data.keys().hasAny(['img', 'aud', 'call', 'med', 'del', 'file'])
           && request.resource.data.editedAt == now() && now() < resource.data.createdAt + duration.value(15, 'm')
           && request.resource.data.text is string && request.resource.data.text.size() > 0
           && (request.resource.data.text.matches('e2e1:[A-Za-z0-9+/=:]+') ? request.resource.data.text.size() <= 6000 : (request.resource.data.text.size() <= 1000 && !resource.data.text.matches('e2e1:.*')));
@@ -356,8 +474,17 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['from', 'createdAt', 'text', 'del', 'exp']) && request.resource.data.del == true && request.resource.data.text == 'deleted'
           && request.resource.data.from == resource.data.from && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.get('exp', null) == resource.data.get('exp', null);
+        // Ek baar dekhne wali photo: dekhne wale ne khola to photo server se turant mit jati hai.
+        allow update: if signedIn() && inPair(mid) && resource.data.get('vo', false) == true && resource.data.from != me()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['img', 'seenAt']) && !('img' in request.resource.data) && request.resource.data.seenAt == now();
         // Gaayab hone wale message: samay poora hone par dono me se kisi ka bhi phone mita deta hai.
         allow delete: if signedIn() && inPair(mid) && 'exp' in resource.data && resource.data.exp < now();
+      }
+
+      match /votes/{id} {
+        allow read: if signedIn() && inPair(mid);
+        allow create, update: if signedIn() && notBanned() && inPair(mid) && exists(/databases/$(database)/documents/matches/$(mid)) && voteOk(id);
+        allow delete: if loggedIn() && resource.data.u == me();
       }
 
       // Duet Song: dono matched users mil kar ek gaana banate hain, apni-apni line se.
@@ -467,9 +594,9 @@ service cloud.firestore {
     // Server ke bina asli rate limit: kaam aur yahan ka samay ek hi batch me likhna zaroori hai, isliye chhoda nahi ja sakta.
     match /limits/{uid} {
       allow get: if loggedIn() && uid == me();
-      allow create, update: if signedIn() && uid == me() && request.resource.data.keys().hasOnly(['ask', 'circle'])
+      allow create, update: if signedIn() && uid == me() && request.resource.data.keys().hasOnly(['ask', 'circle', 'cmt'])
         // har samay ya to abhi ka ho, ya jaisa tha waisa hi: ghadi peeche nahi ghuma sakte
-        && stampOk('ask') && stampOk('circle');
+        && stampOk('ask') && stampOk('circle') && stampOk('cmt');
       // Account delete ke liye. Taaza ghadi nahi mit sakti, warna rate limit tod sakte.
       allow delete: if loggedIn() && uid == me() && resource.data.get('ask', timestamp.value(0)) + duration.value(60, 's') < now() && resource.data.get('circle', timestamp.value(0)) + duration.value(60, 's') < now();
       function stampOk(k) { return request.resource.data.get(k, null) == now() || (resource == null ? !(k in request.resource.data) : request.resource.data.get(k, null) == resource.data.get(k, null)); }

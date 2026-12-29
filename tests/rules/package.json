@@ -4,7 +4,9 @@
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-pulse --config ../../firebase.json \"node rules.test.js\"",
     "attack": "firebase emulators:exec --only firestore --project demo-pulse --config ../../firebase.json \"node attack.test.js\"",
-    "e2e": "firebase emulators:exec --only auth,firestore --project demo-pulse --config ../../firebase.test.json \"node ../e2e/two-users.mjs\""
+    "e2e": "firebase emulators:exec --only auth,firestore --project demo-pulse --config ../../firebase.test.json \"node ../e2e/two-users.mjs\"",
+    "e2e:v3": "firebase emulators:exec --only auth,firestore --project demo-pulse --config ../../firebase.test.json \"node ../e2e/v3.mjs\"",
+    "e2e:relogin": "firebase emulators:exec --only auth,firestore --project demo-pulse --config ../../firebase.test.json \"node ../e2e/relogin.mjs\""
   },
   "dependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

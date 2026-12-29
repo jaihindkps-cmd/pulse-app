@@ -1,8 +1,9 @@
 // Pulse (Firebase version): Auth + Firestore + Hosting, sab free (Spark) plan par.
 import { initializeApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, setPersistence, browserLocalPersistence, GoogleAuthProvider, onAuthStateChanged, signOut, deleteUser, sendEmailVerification, sendPasswordResetEmail } from "firebase/auth";
-import { initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, limitToLast, connectFirestoreEmulator, arrayUnion, arrayRemove, Timestamp, writeBatch, increment, getCountFromServer, persistentLocalCache, persistentSingleTabManager } from "firebase/firestore";
+import { initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, limitToLast, connectFirestoreEmulator, arrayUnion, arrayRemove, Timestamp, writeBatch, deleteField, increment, getDocFromCache, getDocsFromCache, getCountFromServer, persistentLocalCache, persistentSingleTabManager } from "firebase/firestore";
 import { addDoc, settle } from "./commit.js";
+import { booting, showAuth, loadConfig, onHome } from "./start.js";
 import { initAI, chat as aiChat, json as aiJson, aiWorking, aiReady, aiState, aiErrCode } from "./ai.js";
 import { buildSong, Player, renderWav, GENRES } from "./music.js";
 import { singLine, voiceList, langOf, singerSupported, stopSinging } from "./singer.js";
@@ -13,6 +14,12 @@ import * as Plus from "./chatplus.js";
 import { initCrash, setting as crashSetting } from "./crash.js";
 import { initServer, notifyMatch, registerPush, turnServers } from "./server.js";
 import * as Brain from "./brain.js";
+import * as Fmt from "./fmt.js";
+import * as Feed from "./feed.js";
+import * as Chat from "./chatui.js";
+import * as Lock from "./lock.js";
+import * as Story from "./stories.js";
+import { openSettings } from "./settings.js";
 import { serviceStart, serviceStop, routeAvailable, routeStart, routeList, routeSet, routeStop, startTone, stopTone, chime, secureScreen } from "./audioroute.js";
 import { FILTERS, STICKERS, effectsSupported, createEffects } from "./effects.js";
 import { DHAMS, art as dhamArt, photoOrArt, loadPhotos, daily as dailyDham, kindName, kindSym, loadDeityPhotos } from "./dham.js";
@@ -96,7 +103,7 @@ initShell();
     var gSel = $("aGender"), sSel = $("aSeeking"); if (gSel) gSel.value = ""; if (sSel) sSel.value = "Everyone";
   }
   function showGoogleOnboarding(u) {
-    googleUser = u; $("auth").hidden = false; $("authForm").style.display = ""; $("segBox").style.display = "none"; $("verifyBox").style.display = "none";
+    googleUser = u; showAuth(); $("authForm").style.display = ""; $("segBox").style.display = "none"; $("verifyBox").style.display = "none";
     document.querySelector(".auth-or").style.display = "none"; $("googleBtn").style.display = "none";
     $("emailRow").style.display = "none"; $("aUser").required = false; $("pwRow").style.display = "none"; $("aPass").required = false;
     $("signupOnly").hidden = false; $("aName").required = true; $("aAge").required = true;
@@ -196,18 +203,22 @@ initShell();
     initAnon({ db: db, uid: function () { return AID; }, realUid: function () { return UID; }, alias: function (r) { return aliasFor(r, AID); }, age: function () { return ME && ME.age; }, toast: toast, errMsg: errMsg, rate: rate, moderate: function (t) { if (CRISIS.test(t)) return { crisis: CRISIS_REPLY }; if (ABUSE.test(t)) return { abuse: true }; return null; } });
     }).catch(function () {});
   }
-  function stopAll() { AID = null; saathiHist = []; stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
+  function stopAll() { startedFor = null; Feed.stopFeed(); Chat.stopChatUI(); Lock.release(); AID = null; saathiHist = []; stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
 
   // ---- start / stop ----
   function start() {
-    $("auth").hidden = true;
+    startedFor = UID; $("auth").hidden = true; booting(false);
     $("meAv").textContent = $("pAv").textContent = (ME.name || "?").charAt(0).toUpperCase();
     $("pName").innerHTML = esc(ME.name) + creatorBadge(ME); $("pHandle").textContent = ME.city || "";
-    $("eName").value = ME.name || ""; $("eCity").value = ME.city || ""; $("eWork").value = ME.work || ""; $("eAbout").value = ME.about || "";
-    getDocs(query(collection(db, "blocks"), where("blocker", "==", UID))).then(function (s) { blocked = new Set(); s.forEach(function (d) { blocked.add(d.data().blocked); }); }).catch(function () {}).then(function () {
+    $("eName").value = ME.name || ""; $("eUn").value = ME.un ? "@" + ME.un : ""; $("eCity").value = ME.city || ""; $("eWork").value = ME.work || ""; $("eAbout").value = ME.about || "";
+    var bq = query(collection(db, "blocks"), where("blocker", "==", UID)), setBl = function (s) { blocked = new Set(); s.forEach(function (d) { blocked.add(d.data().blocked); }); };
+    // Block list pehle phone ke cache se (turant), phir server se. Cache khali ho to server ka intezar, taaki block kiya hua insaan jhalke bhi nahi.
+    var live = getDocs(bq).then(function (s) { var n = blocked.size; setBl(s); if (blocked.size !== n) { renderChats(); paintStories(); } }).catch(function () {});
+    getDocsFromCache(bq).then(function (s) { if (s.empty && !cachedStart) return live; setBl(s); }).catch(function () { return live; }).then(function () {
       applyMode(); listenApps(); listenReqs(); onboard(); paintInterests(); paintStreakMeter(); listenCalls(); listenSongs(); initSocial({ db: db, uid: function () { return UID; }, me: function () { return ME; }, toast: toast, errMsg: errMsg, showTab: showTab, rate: rate, blocked: function () { return blocked; }, askSaathi: askSaathi, e2e: E2E });
       initDevice({ db: db, uid: function () { return UID; } });
-    setupAnon(); registerPush(db, UID); turnServers().then(function (t) { if (t) Call.setTurn(t); }); listenFeed(); listenStories(); listenMatches(); refreshLocToggle(); showTab("feed"); setLive(); paintAv(); creatorPanel(); pendingRoom(); heartbeat(); ensureCreatorFlag();
+    Chat.initChatUI(kit()); Story.initStories(kit()); Lock.trackTime(function () { return +Chat.setting("limit") || 0; });
+    setupAnon(); registerPush(db, UID); turnServers().then(function (t) { if (t) Call.setTurn(t); }); Feed.initFeed(kit()); listenStories(); listenMatches(); refreshLocToggle(); showTab("feed"); setLive(); paintAv(); creatorPanel(); pendingRoom(); heartbeat(); ensureCreatorFlag();
     });
   }
   // One-time self-write so OTHER members' screens can show the 👑 Creator badge (creatorBadge() below).
@@ -223,6 +234,11 @@ initShell();
     ping(); if (hbTimer) clearInterval(hbTimer); hbTimer = setInterval(ping, 300000); // free plan: din ki 20,000 writes bachani hain
     if (!hbBound) { hbBound = true; document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") ping(); }); }
   }
+  Lock.guard(function () { explicitLogout = true; if (auth) signOut(auth); });
+  $("searchBtn").addEventListener("click", function () { if (UID) Feed.openSearch(); }); $("bellBtn").addEventListener("click", function () { if (UID) Feed.openNotices(); });
+  $("settingsBtn").addEventListener("click", function () { openSettings({ setting: Chat.setting, toast: toast, errMsg: errMsg, me: function () { return ME; }, blockedCount: function () { return blocked.size; } }); });
+  $("viewMine").addEventListener("click", function () { openProfile(UID); });
+  document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches('[role="button"]')) { e.preventDefault(); e.target.click(); } });
   function init(cfg) {
     var app = initializeApp(cfg);
     auth = getAuth(app);
@@ -245,7 +261,8 @@ initShell();
         // Logout sirf tab dikhao jab user ne khud Logout dabaya, ya (restore ke 3 sec baad bhi) session sach me nahi mila.
         // Transient null event (WebView resume / storage hichkichahat) se ab login screen nahi aayegi.
         var doOut = function () {
-          stopAll(); UID = null; ME = null; $("livePill").hidden = true; showForms(); $("auth").hidden = false; $("convo").classList.remove("open"); activeChat = null;
+          Lock.release();
+          stopAll(); UID = null; ME = null; $("livePill").hidden = true; showForms(); showAuth(); $("convo").classList.remove("open"); activeChat = null;
         };
         if (explicitLogout || !UID) { explicitLogout = false; doOut(); }
         else setTimeout(function () { if (auth.currentUser) return; doOut(); }, 3000);
@@ -254,9 +271,11 @@ initShell();
   }
 
   // ---- email verification (asli insaan ka saboot) ----
-  function showForms() { $("verifyBox").style.display = "none"; $("authForm").style.display = ""; $("vErr").textContent = ""; resetAuthChrome(); }
+  function showFormsQuiet() { $("auth").classList.remove("verifying"); $("verifyBox").style.display = "none"; $("authForm").style.display = ""; $("vErr").textContent = ""; }
+  function showForms() { $("auth").classList.remove("verifying"); $("verifyBox").style.display = "none"; $("authForm").style.display = ""; $("vErr").textContent = ""; resetAuthChrome(); }
   function showVerify(u) {
-    $("auth").hidden = false; $("authForm").style.display = "none"; $("segBox").style.display = "none"; $("verifyBox").style.display = "";
+    $("auth").classList.add("verifying");
+    showAuth(); $("authForm").style.display = "none"; $("segBox").style.display = "none"; $("verifyBox").style.display = "";
     $("vMsg").textContent = "A verification email has been sent to " + u.email + ". Click the link in the email (check your Spam folder too), then tap the button below.";
   }
   // Network thoda sa bhi hichke (mobile data switch, weak signal) to Firestore ka getDoc()
@@ -268,25 +287,38 @@ initShell();
     if (!navigator.onLine) return true;
     return c === "unavailable" || c === "deadline-exceeded" || c === "resource-exhausted" || c === "cancelled" || c === "internal" || c === "auth/network-request-failed";
   }
-  var explicitLogout = false;
+  var explicitLogout = false, cachedStart = false, startedFor = null;
+  // Pehle bhi isi phone par khul chuka hai: phone me rakhi profile se turant kholo, server se jaanch peeche hoti rahe.
+  function enter(u, data) {
+    showFormsQuiet(); UID = u.uid; ME = Object.assign({}, data, { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, updateDoc: updateDoc, recover: recoverKey }, UID, ME.pk);
+    var uidNow = UID; return checkOwner(u).then(function () { var priv = Vault.load(db, UID, ME).catch(function () {}); return cachedStart ? null : priv; }).then(function () { if (UID === uidNow) start(); });
+  }
+  function kickBanned() { signOut(auth); showForms(); showAuth(); $("authErr").textContent = "This account has been suspended for breaking the rules."; }
+  function verifyLater(u) {
+    getDoc(doc(db, "bans", u.uid)).then(function (b) { if (b.exists() && UID === u.uid) { stopAll(); UID = null; ME = null; kickBanned(); } }).catch(function () {});
+    getDoc(doc(db, "users", u.uid)).then(function (s) { if (!s.exists() || s.metadata.fromCache || UID !== u.uid || !ME) return; var n = s.data(); ["name", "photo", "city", "work", "about", "verified", "creator", "un", "mode"].forEach(function (k) { if (n[k] !== undefined) ME[k] = n[k]; }); if (Vault.hasOld(n)) { Vault.takeOld(n, ME); Vault.load(db, UID, ME).catch(function () {}); } $("pName").innerHTML = esc(ME.name) + creatorBadge(ME); paintAv(); }).catch(function () {});
+  }
   function afterAuth(u, attempt) {
     attempt = attempt || 0;
     if (!u.emailVerified) { showVerify(u); return Promise.resolve(); }
+    if (startedFor === u.uid) return Promise.resolve();
+    if (attempt === 0) return getDocFromCache(doc(db, "users", u.uid)).then(function (s) { if (!s.exists() || !s.data().name) throw 0; cachedStart = true; verifyLater(u); return enter(u, s.data()); }).catch(function () { cachedStart = false; return afterAuth(u, -1); });
+    if (attempt < 0) attempt = 0;
     return getDoc(doc(db, "users", u.uid)).then(function (s) {
       if (!s.exists()) {
         // Offline cache se "nahi mila" aaya ho to ye pakka nahi hai -- logout mat karo, dobara try karo.
         if (s.metadata && s.metadata.fromCache && attempt < 5) { setTimeout(function () { afterAuth(u, attempt + 1); }, 1500); return; }
         var isGoogle = (u.providerData || []).some(function (p) { return p.providerId === "google.com"; });
         if (isGoogle) { showGoogleOnboarding(u); return; }
-        signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "No profile found. Please create a new account."; return;
+        signOut(auth); showForms(); showAuth(); $("authErr").textContent = "No profile found. Please create a new account."; return;
       }
-      return getDoc(doc(db, "bans", u.uid)).catch(function () { return { exists: function () { return false; } }; }).then(function (b) { if (b.exists()) { signOut(auth); showForms(); $("auth").hidden = false; $("authErr").textContent = "This account has been suspended for breaking the rules."; return; } showForms(); UID = u.uid; ME = Object.assign({}, s.data(), { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, updateDoc: updateDoc, recover: recoverKey }, UID, ME.pk);
-        var uidNow = UID; return Promise.all([checkOwner(u), Vault.load(db, UID, ME).catch(function () {})]).then(function () { if (UID === uidNow) start(); }); });
+      return getDoc(doc(db, "bans", u.uid)).catch(function () { return { exists: function () { return false; } }; }).then(function (b) { if (b.exists()) { kickBanned(); return; } return enter(u, s.data()); });
     }).catch(function (e) {
       // permission-denied aksar sirf purane token ki wajah se hota hai (app resume ke turant baad): token taaza karke dobara try.
       if (e && e.code === "permission-denied" && attempt < 3) { u.getIdToken(true).catch(function () {}).then(function () { setTimeout(function () { afterAuth(u, attempt + 1); }, 800); }); return; }
-      if (isTransientErr(e) && attempt < 8) { if (attempt === 0) toast("Reconnecting..."); setTimeout(function () { afterAuth(u, attempt + 1); }, Math.min(1000 * Math.pow(1.7, attempt), 8000)); return; }
-      showForms(); $("auth").hidden = false; $("authErr").textContent = errMsg(e);
+      if (isTransientErr(e) && attempt < 8) { setTimeout(function () { afterAuth(u, attempt + 1); }, Math.min(1000 * Math.pow(1.7, attempt), 8000)); return; }
+      if (isTransientErr(e)) { booting(true, getLang() === "hi" ? "इंटरनेट नहीं मिल रहा। तुम लॉगिन ही हो।" : "Can't reach the internet. You are still logged in."); return; }
+      showForms(); showAuth(); $("authErr").textContent = errMsg(e);
     });
   }
   var lastSent = 0;
@@ -328,10 +360,8 @@ initShell();
   var postText = $("composerText");
   postText.addEventListener("input", function () { this.style.height = "auto"; this.style.height = this.scrollHeight + "px"; $("postBtn").disabled = !this.value.trim(); $("charCount").textContent = this.value.length + "/500"; });
   $("postBtn").addEventListener("click", function () {
-    var t = clean(postText.value, 500); if (!t || !rate("post", 4, 60000)) return; this.disabled = true;
-    autoFlag(t, "post"); addDoc(collection(db, "posts"), { uid: UID, name: ME.name, text: t, likedBy: [], createdAt: serverTimestamp() })
-      .then(function () { postText.value = ""; postText.style.height = "auto"; $("charCount").textContent = "0/500"; toast("Post ho gaya 🎉"); bump("cPosts"); })
-      .catch(function (e) { toast(errMsg(e)); $("postBtn").disabled = false; });
+    if (!rate("post", 4, 60000)) return; this.disabled = true;
+    var btn = this; Feed.submitPost().catch(function (e) { toast(errMsg(e)); btn.disabled = false; });
   });
   var DAILY = ["What is one thing you are grateful for today?", "What is a small win you had this week?", "Which skill do you wish you had learned earlier?", "What is your go-to comfort food?", "Who made you smile recently, and how?", "What is a place you want to visit this year?", "What advice would you give your younger self?", "What is a song that always lifts your mood?", "What is something kind you did for someone lately?", "What is the best meal you ever had?"];
   var INTERESTS = ["Music", "Movies", "Travel", "Cricket", "Food", "Books", "Fitness", "Gaming", "Photography", "Art", "Tech", "Dance", "Cooking", "Yoga", "Nature", "Poetry"], pickedInt = [];
@@ -372,22 +402,12 @@ initShell();
     o.querySelector(".onb-skip").onclick = close;
     document.body.appendChild(o); paint();
   }
-  function listenFeed() {
-    dailyQuestion();
-    unsubs.push(onSnapshot(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(50)), function (snap) {
-      var f = $("feed"); f.innerHTML = ""; var n = 0;
-      snap.forEach(function (d) {
-        var p = snapData(d); if (blocked.has(p.uid)) return; n++;
-        var liked = (p.likedBy || []).indexOf(UID) >= 0;
-        var node = el('<article class="post"><div class="post-head" data-uid="' + esc(p.uid) + '" style="cursor:pointer"><div class="av-sm" style="background:' + g(p.uid) + '">' + ini(p.name) + '</div><div class="who"><div class="name">' + esc(p.name) + creatorBadge(p) + '</div><div class="meta">' + ago(ms(p.createdAt)) + '</div></div></div><p class="post-text">' + esc(p.text) + '</p><div class="post-actions"><button class="act like ' + (liked ? "liked" : "") + '"><svg viewBox="0 0 24 24" fill="' + (liked ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-4.3-9.3-8.5C.9 9.4 2.4 6 5.6 6c1.9 0 3.2 1.1 4.4 2.5C11.2 7.1 12.5 6 14.4 6c3.2 0 4.7 3.4 2.9 6.5C19 16.7 12 21 12 21Z"/></svg><span class="cnt">' + (p.likedBy || []).length + '</span></button></div></article>');
-        paintPhoto(node.querySelector(".av-sm"), p.uid);
-        node.querySelector(".like").addEventListener("click", function () {
-          updateDoc(d.ref, { likedBy: liked ? arrayRemove(UID) : arrayUnion(UID) }).catch(function (e) { toast(errMsg(e)); });
-        });
-        f.appendChild(node);
-      });
-      if (!n) f.innerHTML = '<div class="empty">Abhi koi post nahi. Pehli post aap likho! ✍️</div>';
-    }, function (e) { toast(errMsg(e)); }));
+  // Naye hisson (feed, chat, status) ko app ki saanjhi cheezein yahin se milti hain.
+  function kit() {
+    return { db: db, uid: function () { return UID; }, me: function () { return ME || {}; }, toast: toast, errMsg: errMsg, rate: rate, autoFlag: autoFlag, g: g, ini: ini, ago: ago, ms: ms, snapData: snapData, shrink: shrink, viewImg: viewImg, JPEG: JPEG, paintPhoto: paintPhoto, userName: userName, bump: bump,
+      blocked: function () { return blocked; }, openProfile: openProfile, showTab: showTab, dailyQuestion: dailyQuestion, renderChats: renderChats, writeMsg: writeMsg, sendText: sendText, pickPhoto: function (once) { photoOnce = once; $("photoInput").click(); },
+      seen: function (mid) { updateDoc(doc(db, "matches", mid), obj("seen_" + UID, serverTimestamp())).catch(function () {}); }, markSeen: markSeen, noRead: function () { return !!Chat.setting("noRead"); }, chatWith: function (id) { return matchDocs.filter(function (c) { return c.id === id; })[0]; },
+      openMid: function (mid) { var c = matchDocs.filter(function (x) { return x.mid === mid; })[0]; if (!c) return; showTab("chats"); openChat({ id: c.id, mid: c.mid, name: nameCache[c.id] || "..." }); } };
   }
 
   // ---- status / stories (24-ghante wali, sirf apne jaise mode wale logon ko dikhti hai) ----
@@ -400,34 +420,39 @@ initShell();
       var byUser = {}, mine = null;
       snap.forEach(function (d) {
         var s = Object.assign({ id: d.id }, snapData(d)); if (blocked.has(s.uid)) return;
-        if (s.uid === UID) { if (!mine) mine = s; return; }
-        if (!byUser[s.uid]) byUser[s.uid] = s;
+        if (s.uid === UID) { (mine = mine || []).unshift(s); return; }
+        (byUser[s.uid] = byUser[s.uid] || []).unshift(s); // purani pehle, jaise dekhi jaati hai
       });
-      myStory = mine; storyGroups = Object.keys(byUser).map(function (k) { return byUser[k]; }).sort(function (a, b) { return ms(b.createdAt) - ms(a.createdAt); });
+      myStory = mine; storyGroups = Object.keys(byUser).map(function (k) { return byUser[k]; }).sort(function (a, b) { return ms(b[b.length - 1].createdAt) - ms(a[a.length - 1].createdAt); });
       paintStories();
     }, function () {}));
   }
   function paintStories() {
     var bar = $("storiesBar"); if (!bar) return; bar.innerHTML = "";
     var seen = seenStories();
-    var mine = el('<div class="story" id="stMine"><div class="ring ' + (myStory ? "" : "add") + '">' + (myStory ? ('<div class="av">' + (myStory.photo ? '' : ini(ME.name)) + '</div>') : '<span class="add-plus">+</span>') + '</div><span>' + (myStory ? "You" : "Add status") + '</span></div>');
-    if (myStory && myStory.photo) mine.querySelector(".av").style.background = "center/cover url(" + myStory.photo + ")"; else if (myStory) mine.querySelector(".av").style.background = g(UID);
-    mine.addEventListener("click", function () { if (myStory) openStoryView(myStory, true); else openStoryComposer(); });
+    var myLast = myStory && myStory[myStory.length - 1], mine = el('<div class="story" id="stMine" role="button" tabindex="0"><div class="ring ' + (myLast ? "" : "add") + '">' + (myLast ? '<div class="av">' + (myLast.photo ? "" : ini(ME.name)) + '</div>' : '<span class="add-plus">+</span>') + '</div><span>' + (myLast ? "You" : "Add status") + '</span></div>');
+    if (myLast) mine.querySelector(".av").style.background = myLast.photo && JPEG.test(myLast.photo) ? "center/cover url(" + myLast.photo + ")" : Story.BG[myLast.bg || 0];
+    mine.addEventListener("click", function () { if (myLast) Story.open(myStory, true, paintStories); else openStoryComposer(); });
     bar.appendChild(mine);
-    storyGroups.forEach(function (s) {
-      var node = el('<div class="story"><div class="ring ' + (seen[s.id] ? "seen" : "") + '"><div class="av" style="background:' + (s.photo && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s.photo) ? ("center/cover url(" + s.photo + ")") : g(s.uid)) + '">' + (s.photo && /^data:image\/jpeg;base64,/.test(s.photo) ? "" : ini(s.name)) + '</div></div><span>' + esc(s.name) + '</span></div>');
-      node.addEventListener("click", function () { markSeen(s.id); node.querySelector(".ring").classList.add("seen"); openStoryView(s, false); });
+    if (myLast) { var add = el('<div class="story" role="button" tabindex="0"><div class="ring add"><span class="add-plus">+</span></div><span>Add status</span></div>'); add.addEventListener("click", openStoryComposer); bar.appendChild(add); }
+    storyGroups.forEach(function (a) {
+      var s = a[a.length - 1], pic = s.photo && JPEG.test(s.photo), all = a.every(function (x) { return seen[x.id]; });
+      var node = el('<div class="story" role="button" tabindex="0"><div class="ring ' + (all ? "seen" : "") + '"><div class="av" style="background:' + (pic ? "center/cover url(" + s.photo + ")" : Story.BG[s.bg || 0]) + '">' + (pic ? "" : ini(s.name)) + '</div></div><span>' + esc(s.name) + '</span></div>');
+      node.addEventListener("click", function () { Story.open(a, false, paintStories); });
       bar.appendChild(node);
     });
   }
+  var storyBg = 0, storyAi = false;
+  function paintBg() { var w = $("storyBg"); if (!w) { w = el('<div id="storyBg" class="v3-bg" data-notr></div>'); $("storyText").insertAdjacentElement("afterend", w); } w.innerHTML = ""; w.hidden = !!storyPhotoData; Story.BG.forEach(function (b, i) { var x = el('<button type="button"></button>'); x.style.background = b; x.setAttribute("aria-label", "Colour " + (i + 1)); x.classList.toggle("on", i === storyBg); x.addEventListener("click", function () { storyBg = i; paintBg(); }); w.appendChild(x); });
+    var a = $("storyAi"); if (!a) { a = el('<button type="button" id="storyAi" class="v3-pill" data-notr aria-pressed="false"></button>'); a.addEventListener("click", function () { storyAi = !storyAi; paintBg(); }); w.insertAdjacentElement("afterend", a); } a.textContent = (storyAi ? "✓ " : "") + "✦ " + T0("Made with AI", "AI से बनी"); a.setAttribute("aria-pressed", storyAi); }
   function openStoryComposer() {
-    $("storyModeHint").textContent = MODE_LABEL[MODE] || "aapke"; $("storyText").value = ""; storyPhotoData = ""; $("storyPhotoPreview").style.display = "none"; $("storyComposerUI").hidden = false;
+    $("storyModeHint").textContent = MODE_LABEL[MODE] || "aapke"; $("storyText").value = ""; storyPhotoData = ""; storyAi = false; $("storyPhotoPreview").style.display = "none"; $("storyComposerUI").hidden = false; paintBg();
   }
   $("storyComposerClose").addEventListener("click", function () { $("storyComposerUI").hidden = true; });
   $("storyAddPhoto").addEventListener("click", function () { $("storyPhotoInput").click(); });
   $("storyPhotoInput").addEventListener("change", function () {
     var f = this.files && this.files[0]; this.value = ""; if (!f) return;
-    shrink(f, 640, 0.6).then(function (d) { storyPhotoData = d; $("storyPhotoImg").src = d; $("storyPhotoPreview").style.display = ""; }).catch(function (e) { toast(errMsg(e)); });
+    shrink(f, 640, 0.6).then(function (d) { storyPhotoData = d; $("storyPhotoImg").src = d; $("storyPhotoPreview").style.display = ""; paintBg(); }).catch(function (e) { toast(errMsg(e)); });
   });
   $("storyPhotoRemove").addEventListener("click", function () { storyPhotoData = ""; $("storyPhotoPreview").style.display = "none"; });
   $("storyPostBtn").addEventListener("click", function () {
@@ -436,21 +461,14 @@ initShell();
     if (!rate("story", 6, 300000)) return;
     this.disabled = true; var btn = this;
     if (t) autoFlag(t, "status");
-    addDoc(collection(db, "stories"), { uid: UID, name: ME.name, mode: MODE, text: t, photo: storyPhotoData, createdAt: serverTimestamp() })
+    addDoc(collection(db, "stories"), Object.assign({ uid: UID, name: ME.name, mode: MODE, text: t, photo: storyPhotoData, bg: storyBg, createdAt: serverTimestamp() }, storyAi ? { ai: true } : {}))
       .then(function () { $("storyComposerUI").hidden = true; toast("Status posted ✅"); bump("cStatus"); })
       .catch(function (e) { toast(errMsg(e)); }).then(function () { btn.disabled = false; });
   });
-  function openStoryView(s, isMine) {
-    $("svAv").style.background = g(s.uid); $("svAv").textContent = ini(s.name); $("svName").textContent = isMine ? "Your status" : esc(s.name);
-    $("svTime").textContent = ago(ms(s.createdAt)); $("svDelete").hidden = !isMine;
-    if (s.photo) { $("svPhoto").src = s.photo; $("svPhoto").hidden = false; } else { $("svPhoto").hidden = true; $("svPhoto").src = ""; }
-    $("svText").textContent = s.text || "";
-    $("storyViewUI").hidden = false; $("storyViewUI").dataset.sid = s.id;
-  }
-  $("svClose").addEventListener("click", function () { $("storyViewUI").hidden = true; });
+  $("svClose").addEventListener("click", function () { Story.close(); });
   $("svDelete").addEventListener("click", function () {
     var id = $("storyViewUI").dataset.sid; if (!id || !window.confirm("Delete this status?")) return;
-    deleteDoc(doc(db, "stories", id)).then(function () { $("storyViewUI").hidden = true; toast("Deleted"); }).catch(function (e) { toast(errMsg(e)); });
+    Story.wipe(id).then(function () { Story.close(); toast("Deleted"); }).catch(function (e) { toast(errMsg(e)); });
   });
 
   // ---- discover ----
@@ -585,6 +603,7 @@ initShell();
     var m = $("eMode").value, upd = { name: clean($("eName").value, 40) || ME.name, city: clean($("eCity").value, 40), work: clean($("eWork").value, 60), about: clean($("eAbout").value, 300), interests: pickedInterests().join(","), mode: m, looking: ({ friends: "Friendship", dating: "Dating", marriage: "Marriage" })[m] || "Friendship" };
     Object.keys(PROF_FIELDS).forEach(function (id) { var k = PROF_FIELDS[id], v = $(id).value; upd[k] = NUMF[k] ? (v === "" ? null : +v) : clean(v, k === "cabout" ? 300 : 200); });
     if (!isMateMode(m)) { upd.seeking = ME.seeking || ""; }
+    var un = $("eUn").value; Feed.setHandle(un).catch(function (e) { toast(e.message); $("eUn").value = ME.un ? "@" + ME.un : ""; });
     if (!upd.gender) { toast("Please select your gender (\"I am\")"); return; }
     if (upd.ageMin && upd.ageMax && upd.ageMin > upd.ageMax) { toast("Partner age range is wrong"); return; }
     updateDoc(doc(db, "users", UID), upd).then(function () { Object.assign(ME, upd); applyMode(); listenApps(); $("pName").innerHTML = esc(ME.name) + creatorBadge(ME); $("pHandle").textContent = ME.city || ""; toast("Profile saved ✅"); }).catch(function (e) { toast(errMsg(e)); });
@@ -614,7 +633,7 @@ initShell();
           if (blocked.has(other) || (ch.doc.metadata && ch.doc.metadata.hasPendingWrites)) return;
           if (ch.type === "modified" && m.lastFrom && m.lastFrom !== UID) maybeIncoming(ch.doc.id, m, other);
           if (ch.type === "added" && !matchWith) { userName(other).then(function (n) { toast("🎉 Naya match: " + n); }); $("chatDot").hidden = false; }
-          else if (ch.type === "modified" && m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) !== lastSeenAt[ch.doc.id] && !(activeChat && activeChat.mid === ch.doc.id)) { userName(other).then(function (n) { E2E.dec(m.lastText).then(function (lt) { toast("💬 " + n + ": " + String(lt).slice(0, 40)); pushLocal(n, String(lt).slice(0, 80)); }); }); $("chatDot").hidden = false; }
+          else if (ch.type === "modified" && m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) !== lastSeenAt[ch.doc.id] && !(activeChat && activeChat.mid === ch.doc.id) && !Chat.isMuted(ch.doc.id)) { userName(other).then(function (n) { E2E.dec(m.lastText).then(function (lt) { toast("💬 " + n + ": " + String(lt).slice(0, 40)); if (!Chat.quietNow()) pushLocal(n, Chat.setting("hideText") ? "💬" : String(lt).slice(0, 80)); }); }); $("chatDot").hidden = false; }
         });
       }
       firstMatches = false;
@@ -626,13 +645,13 @@ initShell();
         if (!ty) typingUntil[d.id] = 0;
         typingSeen[d.id] = ty;
         var mySeen = m["seen_" + UID] ? ms(m["seen_" + UID]) : 0, theirSeen = m["seen_" + o] ? ms(m["seen_" + o]) : 0;
-        return { mid: d.id, id: o, ttl: m.ttl || 0, aiMine: !!m["aiOk_" + UID], aiTheirs: !!m["aiOk_" + o], last: E2E.peek(m.lastText, function () { renderChats(); }), at: ms(m.lastAt), lastFrom: m.lastFrom, theirSeen: theirSeen, unread: !!(m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) > mySeen) };
+        return { mid: d.id, id: o, ttl: m.ttl || 0, pin: m.pin || "", aiMine: !!m["aiOk_" + UID], aiTheirs: !!m["aiOk_" + o], last: E2E.peek(m.lastText, function () { renderChats(); }), at: ms(m.lastAt), lastFrom: m.lastFrom, theirSeen: theirSeen, unread: !!(m.lastFrom && m.lastFrom !== UID && ms(m.lastAt) > mySeen) };
       }).filter(function (c) { return !blocked.has(c.id); }).sort(function (a, b) { return b.at - a.at; });
       renderChats(); liveStatus();
     }, function (e) { toast(errMsg(e)); }));
   }
   // ---- connection pill: Live / Offline ----
-  function setLive() { var on = navigator.onLine !== false, p = $("livePill"); p.hidden = !UID; p.classList.toggle("off", !on); $("liveTxt").textContent = on ? "Live" : "Offline"; }
+  function setLive() { var on = navigator.onLine !== false, p = $("livePill"); p.hidden = !UID || on; p.classList.toggle("off", !on); $("liveTxt").textContent = on ? "Live" : "Offline"; }
   window.addEventListener("online", function () { setLive(); toast("Back online 🟢"); }); window.addEventListener("offline", function () { setLive(); toast("No internet. Messages will send once it's back."); });
   // ---- live status: "typing...", "seen", unread ----
   var lastSeenAt = {}, typingSeen = {}, typingUntil = {}, typingT = null, lastTypingSent = 0, typingOn = false;
@@ -646,16 +665,18 @@ initShell();
     if (!typing && dots) dots.remove();
     clearTimeout(typingT); if (typing) typingT = setTimeout(liveStatus, left + 50);
     markSeenTick(c);
-    if (c.unread && !document.hidden) updateDoc(doc(db, "matches", c.mid), obj("seen_" + UID, serverTimestamp())).catch(function () {});
+    if (c.unread && !document.hidden) Chat.markRead(c.mid);
+    if (activeChat) Chat.pinBar(activeChat, c.pin, jumpTo);
+    if (c.unread && !document.hidden && !Chat.setting("noRead")) updateDoc(doc(db, "matches", c.mid), obj("seen_" + UID, serverTimestamp())).catch(function () {});
   }
   function obj(k, v) { var o = {}; o[k] = v; return o; }
   function markSeenTick(c) {
     var old = $("convoBody").querySelector(".seen-tick"); if (old) old.remove();
     var mine = $("convoBody").querySelectorAll(".bubble.me"); if (!mine.length || !c || c.lastFrom !== UID) return;
-    if (c.theirSeen && c.theirSeen >= c.at) mine[mine.length - 1].insertAdjacentHTML("afterend", '<div class="seen-tick">✓✓ Dekha</div>');
+    if (!Chat.setting("noRead") && c.theirSeen && c.theirSeen >= c.at) mine[mine.length - 1].insertAdjacentHTML("afterend", '<div class="seen-tick">✓✓ Dekha</div>');
   }
   function setTyping(on) {
-    var c = curMatch(); if (!c) return;
+    var c = curMatch(); if (!c || Chat.setting("noTyping")) return;
     if (on && Date.now() - lastTypingSent < 4000) return;
     if (!on && !typingOn) return;
     typingOn = on; lastTypingSent = on ? Date.now() : 0;
@@ -675,23 +696,25 @@ initShell();
     });
   }
   function renderChats() {
-    if (isJobMode()) return renderJobChats();
+    if (isJobMode()) { Chat.headOff(); return renderJobChats(); }
     var l = $("chatList"); l.innerHTML = "";
     function row(c, last, sub, ai) {
       var r = el('<div class="chat-row" tabindex="0"><div class="chat-av"><div class="av-sm" style="width:50px;height:50px;font-size:' + (ai ? 22 : 18) + 'px;background:' + g(c.id) + '">' + (ai ? "✦" : ini(c.name || "?")) + '</div></div><div class="body"><div class="top"><span class="nm">' + esc(c.name || "...") + (ai ? '<span class="ai-pill">AI</span>' : '') + '</span><span class="tm">' + esc(sub) + '</span></div><div class="prev">' + esc(last) + '</div></div></div>');
       r.addEventListener("click", function () { openChat(c); });
       l.appendChild(r); return r;
     }
+    var all = matchDocs.filter(function (c) { return !blocked.has(c.id); }); Chat.listHead(l, all);
     row(SAATHI, "Talk about what's on your heart. I'm an AI, here to listen 💜", "", true);
-    var shown = matchDocs.filter(function (c) { return !blocked.has(c.id); });
+    var shown = Chat.order(all, function (id) { return nameCache[id]; });
     shown.forEach(function (c) {
       var r = row({ id: c.id, mid: c.mid, name: nameCache[c.id] || "..." }, c.last ? ((c.lastFrom === UID ? "You: " : "") + c.last) : "You matched! Say hi 👋", c.last ? hm(c.at) : "");
-      if (c.unread && !(activeChat && activeChat.mid === c.mid)) { r.querySelector(".prev").classList.add("unread"); r.appendChild(el('<span class="unread-dot">•</span>')); }
-      paintPhoto(r.querySelector(".av-sm"), c.id);
+      if (Chat.isUnread(c) && !(activeChat && activeChat.mid === c.mid)) { r.querySelector(".prev").classList.add("unread"); r.appendChild(el('<span class="unread-dot">•</span>')); }
+      paintPhoto(r.querySelector(".av-sm"), c.id); Chat.decorate(r, c);
       if (!nameCache[c.id]) userName(c.id).then(function (n) { r.querySelector(".nm").textContent = n; var av2 = r.querySelector(".av-sm"); if (av2.style.background.indexOf("url(") < 0) av2.textContent = n.charAt(0).toUpperCase(); });
     });
-    $("chatDot").hidden = !shown.some(function (c) { return c.unread && !(activeChat && activeChat.mid === c.mid); });
-    if (!shown.length) l.appendChild(el('<div class="empty">No chats yet. Swipe in Discover — once you match, the chat opens here.</div>'));
+    Chat.archRow(l, all);
+    $("chatDot").hidden = !all.some(function (c) { return Chat.isUnread(c) && !Chat.isMuted(c.mid) && !(activeChat && activeChat.mid === c.mid); });
+    if (!all.length) l.appendChild(el('<div class="empty">No chats yet. Swipe in Discover — once you match, the chat opens here.</div>'));
   }
 
   var REACT_EMOJIS = ["❤️", "😂", "😮", "😢", "👍", "🙏"];
@@ -700,13 +723,22 @@ initShell();
     var counts = reactionCounts(r), keys = Object.keys(counts); if (!keys.length) return "";
     return '<div class="msg-reactions">' + keys.map(function (e) { return '<span class="rchip' + (r[UID] === e ? " mine" : "") + '">' + e + ' ' + counts[e] + '</span>'; }).join("") + '</div>';
   }
+  function T0(e, h) { return getLang() === "hi" ? h : e; }
+  function jumpTo(id) { var x = $("convoBody").querySelector('[data-mid="' + String(id).replace(/[^A-Za-z0-9_-]/g, "") + '"]'); if (!x) { toast(T0("That message is older than what is loaded", "वह मैसेज बहुत पुराना है")); return; } x.scrollIntoView({ block: "center" }); x.classList.add("hit"); setTimeout(function () { x.classList.remove("hit"); }, 1800); }
   function addBubble(m) {
     var sys = $("convoBody").querySelector(".sys"); if (sys) sys.remove();
     var big = !m.img && /^(\p{Extended_Pictographic}|\u200d|\ufe0f|\s){1,3}$/u.test(m.text || "");
-    var replyHtml = m.replyTo ? '<div class="reply-quote"><b>' + (m.replyTo.from === UID ? "You" : esc(m.replyTo.fromName || "")) + '</b>' + esc(m.replyTo.text || "") + '</div>' : "";
-    var b = el('<div class="bubble ' + (m.mine ? "me" : "them") + (big ? " big-emoji" : "") + (m.del ? " gone" : "") + '">' + (m.fwd ? '<small class="fwd">↪ ' + (getLang() === "hi" ? "आगे भेजा गया" : "Forwarded") + '</small>' : "") + replyHtml + (m.img && JPEG.test(m.img) ? '<img class="chat-img" src="' + m.img + '" alt="photo">' : "") + (m.aud && AUDIO_OK.test(m.aud) ? '<audio controls preload="none" src="' + m.aud + '"></audio>' : (m.img ? "" : esc(m.text))) + (m.warn ? '<span class="warn">⚠️ Caution: never share money, OTPs or bank details. If something feels off, use Report.</span>' : '') + '<span class="t">' + (m.exp ? "⏳ " : "") + (m.edited ? (getLang() === "hi" ? "बदला गया · " : "edited · ") : "") + hm(m.at) + '</span>' + renderReactions(m.reactions) + '</div>');
+    var qt = !m.replyTo && !m.img && !m.aud && !m.del ? Fmt.parseQuote(m.text) : null, body0 = m.fn ? "📄 " + T0("Document", "डॉक्यूमेंट") : m.vo ? "1️⃣ " + (m.seenAt || !m.img ? T0("Opened", "देख ली गई") : m.mine ? T0("View-once photo sent", "एक बार वाली फ़ोटो भेजी") : T0("Tap to view once", "एक बार देखने के लिए दबाओ")) : qt ? qt.text : m.text;
+    var replyHtml = qt ? '<div class="reply-quote"><b>' + esc(qt.name) + '</b>' + esc(qt.snip) + '</div>' : m.replyTo ? '<div class="reply-quote" data-to="' + esc(m.replyTo.id || "") + '"><b>' + (m.replyTo.from === UID ? "You" : esc(m.replyTo.fromName || "")) + '</b>' + esc(m.replyTo.text || "") + '</div>' : "";
+    var b = el('<div class="bubble ' + (m.mine ? "me" : "them") + (big ? " big-emoji" : "") + (m.del ? " gone" : "") + '">' + (m.fwd ? '<small class="fwd">↪ ' + (getLang() === "hi" ? "आगे भेजा गया" : "Forwarded") + '</small>' : "") + replyHtml + (m.img && !m.vo && JPEG.test(m.img) ? '<img class="chat-img" src="' + m.img + '" alt="photo">' : "") + (m.aud && AUDIO_OK.test(m.aud) ? '<audio controls preload="none" src="' + m.aud + '"></audio>' : (m.img && !m.vo ? "" : '<span class="tx">' + Fmt.html(body0) + "</span>")) + (m.warn ? '<span class="warn">⚠️ Caution: never share money, OTPs or bank details. If something feels off, use Report.</span>' : '') + '<span class="t">' + (m.exp ? "⏳ " : "") + (m.edited ? (getLang() === "hi" ? "बदला गया · " : "edited · ") : "") + hm(m.at) + '</span>' + renderReactions(m.reactions) + '</div>');
     var im = b.querySelector(".chat-img"); if (im) im.addEventListener("click", function (e) { e.stopPropagation(); viewImg(m.img); });
-    if (m.id) b.addEventListener("click", function (e) { if (e.target.closest(".chat-img")) return; openMsgActions(b, m); });
+    if (m.id) b.addEventListener("click", function (e) { if (e.target.closest(".chat-img,a,.v3-poll,audio")) return; var q = e.target.closest(".reply-quote[data-to]"); if (q) { jumpTo(q.dataset.to); return; }
+      if (m.vo && !m.mine && m.img && !m.del) { viewImg(m.img); updateDoc(doc(db, "matches", activeChat.mid, "messages", m.id), { img: deleteField(), seenAt: serverTimestamp() }).catch(function () {}); return; }
+      if (m.fn && !m.del && e.target.closest(".tx")) { E2E.dec(m.fn).then(function (n) { Chat.saveFile(m, n); }); return; }
+      var now = Date.now(); if (b._tap && now - b._tap < 320) { b._tap = 0; closeMsgActions(); toggleReaction(m.id, "❤️"); return; } b._tap = now; openMsgActions(b, m); });
+    var sp = m.id && !m.del && !m.img && !m.aud && !m.fn && Chat.special(m.id, m.text); if (sp) { b.classList.add("card"); b.querySelector(".tx").replaceWith(sp); }
+    if (m.fn && !m.del) E2E.dec(m.fn).then(function (n) { var x = b.querySelector(".tx"); if (x) x.textContent = "📄 " + n; }).catch(function () {});
+    if (m.aud) Chat.speed(b); if (m.id && Chat.isStar(m.id)) b.querySelector(".t").insertAdjacentText("afterbegin", "⭐ ");
     if (m.id) b.dataset.mid = m.id; $("convoBody").appendChild(b); $("convoBody").scrollTop = $("convoBody").scrollHeight; return b;
   }
   function fmtDur(sec) { var mm = Math.floor(sec / 60), ss = sec % 60; return mm + ":" + (ss < 10 ? "0" : "") + ss; }
@@ -733,7 +765,7 @@ initShell();
     var ems = bar.querySelectorAll(".re-emo");
     REACT_EMOJIS.forEach(function (e, i) { ems[i].addEventListener("click", function (ev) { ev.stopPropagation(); toggleReaction(m.id, e); closeMsgActions(); }); });
     bar.querySelector(".re-reply").addEventListener("click", function (ev) { ev.stopPropagation(); startReply(m); closeMsgActions(); });
-    bubbleEl.insertAdjacentElement("afterend", bar); msgActionsEl = bar; $("convoBody").scrollTop = $("convoBody").scrollHeight;
+    bubbleEl.insertAdjacentElement("afterend", bar); msgActionsEl = bar; if (bar.scrollIntoView) bar.scrollIntoView({ block: "nearest" });
   }
   document.addEventListener("click", function (e) { if (msgActionsEl && !e.target.closest(".react-bar") && !e.target.closest(".bubble")) closeMsgActions(); });
   // ---- edit / sabke liye hatao / aage bhejo / anuvaad ----
@@ -742,7 +774,8 @@ initShell();
     var now = Date.now(), c = activeChat;
     function add(id, label, f) { var b = el('<button class="re-reply" type="button" data-notr data-act="' + id + '"></button>'); b.textContent = label; b.addEventListener("click", function (ev) { ev.stopPropagation(); closeMsgActions(); f(); }); bar.appendChild(b); }
     if (Plus.canEdit(m, now)) add("edit", L("✏️ Edit", "✏️ बदलो"), function () { startEdit(m); });
-    if (!m.aud) add("fwd", L("↪ Forward", "↪ आगे भेजो"), function () { forward(m); });
+    if (!m.del) { add("star", Chat.isStar(m.id) ? L("☆ Unstar", "☆ स्टार हटाओ") : L("⭐ Star", "⭐ स्टार"), function () { Chat.star(c, m); }); var pn = (curMatch() || {}).pin === m.id; add("pin", pn ? L("📌 Unpin", "📌 पिन हटाओ") : L("📌 Pin", "📌 पिन"), function () { Chat.pin(c, pn ? "" : m.id); }); if (m.text && !m.img && !m.aud) add("copy", L("⧉ Copy", "⧉ कॉपी"), function () { navigator.clipboard && navigator.clipboard.writeText(m.text).then(function () { toast(L("Copied", "कॉपी हुआ")); }); }); }
+    if (!m.aud && !m.vo && !m.fn) add("fwd", L("↪ Forward", "↪ आगे भेजो"), function () { forward(m); });
     if (!m.mine && !m.img && !m.aud && aiReady()) add("tr", L("🌐 Translate", "🌐 अनुवाद"), function () { translate(c, m); });
     if (Plus.canUnsend(m, now)) add("del", L("🗑 Delete for everyone", "🗑 सबके लिए हटाओ"), function () {
       if (!window.confirm(L("Delete this message for both of you? They may already have seen it.", "यह मैसेज दोनों के लिए हटाना है? हो सकता है वे इसे देख चुके हों।"))) return;
@@ -890,8 +923,8 @@ initShell();
             return;
           }
           if (!m.del) hist.push({ from: m.from, text: m.text });
-          var bm = { id: d.id, from: m.from, mine: m.from === UID, text: m.del ? (getLang() === "hi" ? "🚫 यह मैसेज हटा दिया गया" : "🚫 This message was deleted") : m.text, img: m.img, aud: m.aud, at: ms(m.createdAt), warn: !m.del && m.from !== UID && SCAM_MONEY.test(m.text), reactions: m.reactions, replyTo: m.replyTo, del: m.del, edited: !!m.editedAt, fwd: m.fwd, exp: m.exp };
-          c.list.push(bm); addBubble(bm);
+          var bm = { id: d.id, from: m.from, mine: m.from === UID, text: m.del ? (getLang() === "hi" ? "🚫 यह मैसेज हटा दिया गया" : "🚫 This message was deleted") : m.text, img: m.img, aud: m.aud, at: ms(m.createdAt), warn: !m.del && m.from !== UID && SCAM_MONEY.test(m.text), reactions: m.reactions, replyTo: m.replyTo, del: m.del, edited: !!m.editedAt, fwd: m.fwd, exp: m.exp, vo: m.vo, file: m.file, fn: m.fn, seenAt: m.seenAt };
+          Chat.dayBar(body, bm.at, c.list.length ? c.list[c.list.length - 1].at : 0); c.list.push(bm); addBubble(bm);
         });
         Object.keys(calls).forEach(function (k) { paintCallLog(calls[k]); });
         c.med = med; c.hist = hist; renderMed(); body.scrollTop = body.scrollHeight;
@@ -901,6 +934,8 @@ initShell();
       }
     }
     $("convo").classList.add("open");
+    if (!c.ai) { Chat.enterChat(c); Chat.gestures(function (id) { var m = activeChat && (activeChat.list || []).filter(function (x) { return x.id === id; })[0]; if (m && !m.del) startReply(m); }); var cm = curMatch(); if (cm) Chat.pinBar(c, cm.pin, jumpTo); } else Chat.leaveChat();
+    $("plusBtn").hidden = !!c.ai;
   }
   // ---- Security code (WhatsApp/Signal jaisa): dono phone par same number = beech me koi nahi ----
   function keyWarn(c) {
@@ -915,7 +950,7 @@ initShell();
       $("policyUI").hidden = false;
     }).catch(function (e) { toast(errMsg(e)); });
   });
-  $("convoBack").addEventListener("click", function () { setTyping(false); cancelReply(); closeMsgActions(); $("convo").classList.remove("open"); closeMsgListener(); activeChat = null; renderChats(); });
+  $("convoBack").addEventListener("click", function () { if (activeChat && !activeChat.ai && !editing) Chat.draft(activeChat.mid, $("msgInput").value.trim()); $("msgInput").value = ""; Chat.leaveChat(); setTyping(false); cancelReply(); closeMsgActions(); $("convo").classList.remove("open"); closeMsgListener(); activeChat = null; renderChats(); });
 
   var saathiHist = [], fbIdx = 0, saathiBusy = false, saathiVoiceOn = false, recog = null, SR_OK = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   var SAATHI_SYS = "You are 'Saathi', the Pulse app's AI companion. You are an AI, not a person: never claim to be human, to be a real girlfriend/boyfriend, or to 'feel' emotions; if asked, say plainly that you are an AI. You have two jobs, and you tell which one fits each message: (1) when the user is sharing feelings, venting or chatting, listen and understand first, then ask a gentle question or offer a small suggestion, in short warm natural language, 2-4 sentences, occasionally one emoji; (2) when the user asks a factual, general-knowledge, how-to, or 'Google-type' question, answer it directly, accurately and completely like a top-tier assistant: lead with the answer, then brief explanation; use short paragraphs, simple bullet points or numbered steps for how-to; give an example when it helps; go deeper when asked; reply in the same language and script the user writes in (Hindi, Hinglish or English). Don't deflect a plain question back with only emotional listening. If you are not confident of a fact, say so plainly instead of guessing. Use different words each time, don't repeat your previous reply. You are not a doctor/therapist/lawyer; don't give medication, diagnosis or legal advice, and say so if asked. No abuse, violence, hate or adult/sexual content. Never ask for or share phone numbers, addresses or other people's private information. If the user talks about harming themselves, gently tell them to talk to someone close to them or a helpline right away.";
@@ -991,12 +1026,15 @@ initShell();
       var kb = Brain.help(t, 1.5), sys = SAATHI_SYS + " User's name: " + ME.name + "." + (ME.saathiMemory ? " What you remember about this user from before: " + ME.saathiMemory : "") + journeyFacts() + (kb ? " Verified facts about the Pulse app (use them if relevant, never invent app features): " + kb.en : " Never invent Pulse app features.");
       return aiChat(sys, saathiHist.slice(-14), function (part) {
         if (activeChat !== c) return; typing.remove();
-        if (!bub) bub = addBubble({ mine: false, text: part, at: Date.now() }); else { bub.firstChild.nodeValue = part; $("convoBody").scrollTop = 1e9; }
+        if (!bub) bub = addBubble({ mine: false, text: part, at: Date.now() }); else { bub.querySelector(".tx").innerHTML = Fmt.html(part); $("convoBody").scrollTop = 1e9; }
       }).then(function (full) { typing.remove(); saathiStatus("AI online ✦"); if (activeChat === c && !bub) addBubble({ mine: false, text: full, at: Date.now() }); finish(full); }, function () { if (window.console) console.warn("Saathi cloud AI:", aiState(), aiErrCode()); return own(); });
     }).catch(oops);
   }
+  // Taiyar text (poll, plan, location) bhejna: wahi encryption, wahi raasta
+  function sendText(c, t) { return E2E.enc(clean(t, 1000), c.id).then(function (x) { return writeMsg(c, { text: x }); }).catch(function (e) { toast(errMsg(e)); }); }
+  $("plusBtn").addEventListener("click", function () { if (activeChat && !activeChat.ai) Chat.plusMenu(activeChat); });
   function sendMsg() {
-    var inp = $("msgInput"), t = clean(inp.value, 1000); if (!t || !activeChat) return; var c = activeChat; inp.value = "";
+    var inp = $("msgInput"), t = clean(inp.value, 1000); if (!t || !activeChat) return; var c = activeChat; inp.value = ""; if (!c.ai) Chat.draft(c.mid, "");
     if (!rate("msg", 10, 10000)) { inp.value = t; return; }
     if (c.ai) { saathiTalk(c, t); return; }
     autoFlag(t, "chat");
@@ -1040,7 +1078,7 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
     });
     $("doMeet").addEventListener("click", function () { safeMeet(u); });
     $("doReport").addEventListener("click", function () {
-      addDoc(collection(db, "reports"), { from: UID, to: u.id, reason: "Chat se report", createdAt: serverTimestamp() }).then(function () { toast("Report bhej di. Shukriya."); box.remove(); }).catch(function (e) { toast(errMsg(e)); });
+      box.remove(); Feed.report(u.id, "chat");
     });
     $("doFeedback").addEventListener("click", function () { openFeedback(u); });
     $("doCircle").addEventListener("click", function () {
@@ -1703,12 +1741,14 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
 
   // ---- chat me photo ----
   $("photoBtn").addEventListener("click", function () { if (activeChat && !activeChat.ai) $("photoInput").click(); });
-  $("photoInput").addEventListener("change", function () {
+  var photoOnce = false;
+  $("photoInput").addEventListener("change", function () { var once = photoOnce; photoOnce = false;
     var f = this.files && this.files[0]; this.value = ""; var c = activeChat; if (!f || !c || c.ai || !rate("photo", 5, 60000)) return;
     shrink(f, 720, 0.62).then(function (d) { if (d.length > 230000) return shrink(f, 520, 0.5); return d; }).then(function (d) {
       if (d.length > 300000) throw new Error("Photo is too big");
       return E2E.encMedia(d, c.id).then(function (x) {
-        return writeMsg(c, { text: "📷 Photo", img: x });
+        if (once && !E2E.isMed(x)) throw new Error(T0("View once needs an encrypted chat", "इसके लिए एन्क्रिप्टेड चैट चाहिए"));
+        return writeMsg(c, once ? { text: "1️⃣ Photo", img: x, vo: true } : { text: "📷 Photo", img: x });
       });
     }).catch(function (e) { toast(errMsg(e)); });
   });
@@ -2304,12 +2344,12 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
       var rows = [u.age ? u.age + " yrs" : "", u.city, u.work, MODE_LABEL[m]].filter(Boolean).join(" · ");
       var extra = m === "marriage" ? marriageBiodata(u) : (m === "jobseeker" ? '<div class="facts">' + [u.field, u.role, u.exp != null && u.exp !== "" ? u.exp + " yrs exp" : "", u.skills].filter(Boolean).map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</div>" : (m === "recruiter" ? '<div class="facts">' + [u.company, u.desig].filter(Boolean).map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</div>" : ""));
       var mine = uid === UID;
-      $("policyText").innerHTML = '<div class="pf-top"><div class="av-lg" style="background:' + g(uid) + '">' + esc(ini(u.name)) + '</div><h3 data-notr>' + esc(u.name) + vBadge(u) + '</h3><div class="jm" data-notr>' + esc(rows) + '</div></div>' + extra + '<p data-notr>' + esc(u.about || "") + '</p><div class="pf-priv">🔒 Email, phone and private details are never shown to other members.</div>' + (mine ? "" : '<div id="pfContactOut" class="st-note" data-notr></div><div class="jrow"><button class="btn-grad" id="pfContact">Request contact number</button><button class="btn-outline" id="pfReport">Report</button><button class="btn-outline" id="pfBlock">Block</button></div>');
-      $("policyUI").hidden = false;
+      $("policyText").innerHTML = '<div class="pf-top"><div class="av-lg" style="background:' + g(uid) + '">' + esc(ini(u.name)) + '</div><h3 data-notr>' + esc(u.name) + vBadge(u) + '</h3><div class="jm" data-notr>' + esc(rows) + '</div></div>' + extra + '<p data-notr>' + esc(u.about || "") + '</p><div class="pf-priv">🔒 Email, phone and private details are never shown to other members.</div>' + '<div id="pfMore"></div>' + (mine ? "" : '<div id="pfContactOut" class="st-note" data-notr></div><div class="jrow"><button class="btn-grad" id="pfContact">Request contact number</button><button class="btn-outline" id="pfReport">Report</button><button class="btn-outline" id="pfBlock">Block</button></div>');
+      $("policyUI").hidden = false; Feed.profileExtras(uid, u, $("pfMore")); if (u.photo && JPEG.test(u.photo)) { var pa = $("policyText").querySelector(".av-lg"); pa.style.background = "center/cover url(" + u.photo + ")"; pa.textContent = ""; }
       if (!mine) {
         $("pfContact").addEventListener("click", function () { requestContact(uid, $("pfContactOut")); });
-        $("pfReport").addEventListener("click", function () { var r = window.prompt("Why are you reporting? (short)", "Abuse / fake / spam"); if (r === null) return; addDoc(collection(db, "reports"), { from: UID, to: uid, reason: clean(r, 180) || "Profile report", createdAt: serverTimestamp() }).then(function () { toast("Report sent. Thank you."); $("policyUI").hidden = true; }).catch(function (e) { toast(errMsg(e)); }); });
-        $("pfBlock").addEventListener("click", function () { if (!window.confirm("Block this person?")) return; setDoc(doc(db, "blocks", UID + "_" + uid), { blocker: UID, blocked: uid, createdAt: serverTimestamp() }).then(function () { blocked.add(uid); toast("Blocked"); $("policyUI").hidden = true; }).catch(function (e) { toast(errMsg(e)); }); });
+        $("pfReport").addEventListener("click", function () { $("policyUI").hidden = true; Feed.report(uid, "profile"); });
+        $("pfBlock").addEventListener("click", function () { if (!window.confirm("Block this person?")) return; setDoc(doc(db, "blocks", UID + "_" + uid), { blocker: UID, blocked: uid, createdAt: serverTimestamp() }).then(function () { blocked.add(uid); Feed.follow(uid, false).catch(function () {}); deleteDoc(doc(db, "follows", uid + "_" + UID)).catch(function () {}); toast("Blocked"); $("policyUI").hidden = true; renderChats(); }).catch(function (e) { toast(errMsg(e)); }); });
       }
     }).catch(function (e) { toast(errMsg(e)); });
   }
@@ -2480,8 +2520,9 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
   // The Firebase web config is public by design (it only names the project; Firestore rules protect the data), so a copy
   // is built in. It is used if the file cannot be fetched (slow/blocked network, stale cache) so login never breaks.
   var BUILTIN_CFG = { apiKey: "AIzaSyB2mlyUACsp38Gal7TsUFbet42y3EEh0EE", authDomain: "pulse-704e7.firebaseapp.com", projectId: "pulse-704e7", storageBucket: "pulse-704e7.firebasestorage.app", messagingSenderId: "985338252699", appId: "1:985338252699:web:b001a501828594d81a653e" };
-  window.__pulseBoot = Promise.race([fetch("firebase-config.json", { cache: "no-store" }).then(function (r) { return r.json(); }), new Promise(function (res) { setTimeout(function () { res(null); }, 3000); })]).catch(function () { return null; }).then(function (cfg) {
-    if (!cfg || !cfg.apiKey || /PASTE|YOUR/i.test(cfg.apiKey)) cfg = BUILTIN_CFG;
-    try { init(cfg); } catch (e) { $("authErr").textContent = "Could not start the app: " + (e && e.message ? e.message : e); }
+  // Feed ke alawa kisi tab par ho to back se pehle feed. Feed par ho to false: app chhoti ho jayegi.
+  onHome(function () { if (!UID) return false; if (!$("screen-feed").hidden) return false; showTab("feed"); return true; });
+  window.__pulseBoot = loadConfig(BUILTIN_CFG).then(function (cfg) {
+    try { init(cfg); } catch (e) { showAuth(); $("authErr").textContent = "Could not start the app: " + (e && e.message ? e.message : e); }
   });
 })();

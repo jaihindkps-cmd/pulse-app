@@ -1,10 +1,13 @@
 // Growth features: invite links + share cards, daily song challenge ("Aaj ka star"), group chat and live voice rooms.
 // Everything runs on the free Firebase plan (Firestore + WebRTC between phones). app.js calls initSocial() after login.
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove } from "firebase/firestore";
+import { doc, getDoc, deleteField, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, arrayUnion, arrayRemove } from "firebase/firestore";
 import { addDoc } from "./commit.js";
 import * as Call from "./call.js";
 import { serviceStart, serviceStop, routeStart, routeStop } from "./audioroute.js";
 import { getLang } from "./i18n.js";
+import * as Fmt from "./fmt.js";
+import * as Chat from "./chatui.js";
+import { sheet, menu, ask } from "./v3ui.js";
 
 var WEB = "https://pulse-704e7.web.app/";
 var ID_OK = /^[A-Za-z0-9]{8,40}$/;
@@ -27,7 +30,7 @@ function hi() { return getLang() !== "en"; }
 function T(en, h) { return hi() ? h : en; }
 
 var CSS = '\
-#socialUI{position:fixed;inset:0;z-index:95;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;font-family:var(--font-body)}\
+#socialUI{position:absolute;inset:0;z-index:95;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;font-family:var(--font-body)}\
 #socialUI[hidden]{display:none}\
 .so-head{display:flex;align-items:center;gap:10px;padding:calc(var(--sa-top,0px) + 10px) 12px 10px;border-bottom:1px solid var(--line);background:var(--surface)}\
 .so-head h2{margin:0;font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-display)}\
@@ -71,7 +74,7 @@ function css() { if ($("socialCss")) return; var s = document.createElement("sty
 function shell() {
   css(); if (ui) return ui;
   ui = el('<div id="socialUI" hidden><div class="so-head"><button type="button" id="soBack" aria-label="Back">‹</button><h2 id="soTitle"></h2><span id="soAct"></span></div><div id="soView" style="flex:1;min-height:0;display:flex;flex-direction:column"></div></div>');
-  document.body.appendChild(ui);
+  (document.querySelector(".app") || document.body).appendChild(ui);
   $("soBack").addEventListener("click", function () { if (G && G.gid) closeGroup(); else closeUI(); });
   return ui;
 }
@@ -242,7 +245,7 @@ function createForm(host) {
   });
 }
 
-function closeGroup() { voiceLeave(); if (G) { G.unsubs.forEach(function (u) { try { u(); } catch (e) {} }); G = null; } openGroups(); }
+function closeGroup() { voiceLeave(); Chat.leaveChat(); if (G) { G.unsubs.forEach(function (u) { try { u(); } catch (e) {} }); G = null; } openGroups(); }
 function openGroup(gid) {
   if (G) G.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
   G = { gid: gid, unsubs: [], g: null };
@@ -253,7 +256,7 @@ function openGroup(gid) {
     var g = gmap(s); G.g = g; var isMember = (g.members || []).indexOf(uid()) >= 0;
     $("soTitle").textContent = (g.emoji || "💬") + " " + g.name;
     if (first || G.member !== isMember) { first = false; G.member = isMember; isMember ? drawGroup() : drawJoin(); }
-    paintGroupHead(); if (isMember && G.lock) G.lock();
+    paintGroupHead(); if (isMember && G.lock) G.lock(); if (G && G.pinned) G.pinned();
   }, function () { C.toast(T("Cannot open this group.", "यह ग्रुप नहीं खुल पा रहा।")); }));
 }
 function drawJoin() {
@@ -277,17 +280,39 @@ function paintGroupHead() {
 }
 function drawGroup() {
   var g = G.g, v = view();
-  v.innerHTML = '<div id="gVoice"></div><div id="gLock" class="g-lock" aria-live="polite"></div><div class="so-msgs" id="gMsgs"></div><div class="so-comp"><input id="gIn" maxlength="500" placeholder="' + T("Message", "मैसेज") + '"><button class="so-btn" id="gSend" type="button">➤</button></div>';
-  var box = $("gMsgs"), shown = {};
+  v.innerHTML = '<div id="gVoice"></div><div id="gLock" class="g-lock" aria-live="polite"></div><button type="button" class="v3-pin" id="gPin" hidden></button><div class="so-msgs" id="gMsgs"></div><button type="button" class="v3-pin" id="gQuote" hidden></button><div class="so-comp"><button class="so-btn alt" id="gPlus" type="button" aria-label="' + T("More", "और") + '">＋</button><input id="gIn" maxlength="500" placeholder="' + T("Message", "मैसेज") + '"><button class="so-btn" id="gSend" type="button">➤</button></div>';
+  var box = $("gMsgs"), quote = null, texts = {}; Chat.watch(collection(C.db, "groups", g.id, "votes"));
+  $("gPlus").addEventListener("click", function () { menu(T("Send", "भेजो"), [["📊", T("Poll", "पोल"), function () { Chat.pollForm(out); }], ["📅", T("Plan / event", "प्लान / इवेंट"), function () { Chat.eventForm(out); }], ["🏷", T("My tag in this group", "इस ग्रुप में मेरा टैग"), tagForm], ["👥", T("Members", "सदस्य"), members]]); });
+  function out(t) { if (t.length > 500) { C.toast(T("This is too long for a group", "ग्रुप के लिए यह बहुत लंबा है")); return; } post(t).catch(function (e) { C.toast(C.errMsg(e)); }); }
+  function tagForm() { var s = sheet("🏷 " + T("My tag in this group", "इस ग्रुप में मेरा टैग")), i = el('<input class="v3-in" maxlength="20">'), b = el('<button type="button" class="btn-grad v3-wide"></button>'); i.value = (G.g.mt || {})[uid()] || ""; i.placeholder = T("e.g. Goalkeeper, Riya's dad", "जैसे गोलकीपर, रिया के पापा"); i.setAttribute("aria-label", i.placeholder); b.textContent = T("Save", "सेव करो"); s.body.append(i, b); b.addEventListener("click", function () { var x = {}, v = i.value.trim().slice(0, 20); x["mt." + uid()] = v || deleteField(); updateDoc(gdoc(g.id), x).then(function () { s.close(); }).catch(function (e) { C.toast(C.errMsg(e)); }); }); }
+  function members() {
+    var host = G.g.host === uid(), s = sheet("👥 " + (G.g.members || []).length + " " + T("members", "सदस्य"), "tall"); (G.g.members || []).forEach(function (m) { var r = el('<div class="v3-row"><span><b></b><small></small></span></div>'); r.querySelector("small").textContent = [(G.g.mt || {})[m], m === G.g.host ? T("Host", "होस्ट") : ""].filter(Boolean).join(" · "); getDoc(doc(C.db, "users", m)).then(function (d) { r.querySelector("b").textContent = m === uid() ? T("You", "तुम") : d.exists() ? d.data().name : T("Member", "सदस्य"); }).catch(function () {});
+      if (host && m !== uid()) { var x = el('<button type="button" class="v3-dots">✕</button>'); x.setAttribute("aria-label", T("Remove", "हटाओ")); x.addEventListener("click", function () { ask(T("Remove from the group?", "ग्रुप से हटाना है?"), T("They won't see new messages.", "उन्हें नए मैसेज नहीं दिखेंगे।"), T("Remove", "हटाओ"), function () { updateDoc(gdoc(g.id), { members: arrayRemove(m) }).catch(function (e) { C.toast(C.errMsg(e)); }); }); }); r.appendChild(x); } s.body.appendChild(r); });
+    if (host) { var n = el('<input class="v3-in" maxlength="40">'), b = el('<button type="button" class="btn-outline v3-wide"></button>'); n.value = G.g.name; n.setAttribute("aria-label", T("Group name", "ग्रुप का नाम")); b.textContent = T("Rename group", "ग्रुप का नाम बदलो"); b.addEventListener("click", function () { var v = n.value.trim().slice(0, 40); if (v) updateDoc(gdoc(g.id), { name: v }).then(function () { s.close(); }).catch(function (e) { C.toast(C.errMsg(e)); }); }); s.body.append(n, b); }
+  }
+  function setQuote(q) { quote = q; var x = $("gQuote"); x.hidden = !q; x.textContent = q ? "↩ " + q.name + ": " + q.t.slice(0, 60) + "  ✕" : ""; if (q) $("gIn").focus(); } $("gQuote").addEventListener("click", function () { setQuote(null); });
+  function act(m) {
+    var ref = doc(C.db, "groups", g.id, "msgs", m.id), t = texts[m.id] || "", s = sheet(T("Message", "मैसेज")), e = el('<div class="v3-notes"></div>'); s.body.appendChild(e);
+    ["❤️", "😂", "😮", "😢", "👍", "🙏"].forEach(function (x) { var b = el('<button type="button" style="width:46px;font-size:26px;min-height:46px"></button>'); b.textContent = x; b.addEventListener("click", function () { s.close(); var y = {}; y["reactions." + uid()] = (m.reactions || {})[uid()] === x ? deleteField() : x; updateDoc(ref, y).catch(function (z) { C.toast(C.errMsg(z)); }); }); e.appendChild(b); });
+    var add = function (i, l, f) { var b = el('<button type="button" class="v3-row"><i></i><span></span></button>'); b.firstChild.textContent = i; b.lastChild.textContent = l; b.addEventListener("click", function () { s.close(); f(); }); s.body.appendChild(b); };
+    add("↩", T("Reply", "जवाब"), function () { var q = Fmt.parseQuote(t); setQuote({ name: m.from === uid() ? me().name : m.name, t: q ? q.text : t }); });
+    if (G.g.host === uid()) add("📌", G.g.pin === m.id ? T("Unpin", "पिन हटाओ") : T("Pin", "पिन करो"), function () { updateDoc(gdoc(g.id), { pin: G.g.pin === m.id ? "" : m.id }).catch(function (z) { C.toast(C.errMsg(z)); }); });
+    if (m.from === uid() || G.g.host === uid()) add("🗑", T("Delete for everyone", "सबके लिए मिटाओ"), function () { deleteDoc(ref).catch(function (z) { C.toast(C.errMsg(z)); }); });
+  }
+  function pinned() { var n = $("gPin"), id = G && G.g && G.g.pin, t = id && texts[id]; if (!n) return; n.hidden = !t; if (t) { n.textContent = "📌 " + t.replace(/\s+/g, " ").slice(0, 90); n.onclick = function () { var x = box.querySelector('[data-id="' + id + '"]'); if (x) x.scrollIntoView({ block: "center" }); }; } } G.pinned = pinned;
   G.unsubs.push(onSnapshot(query(collection(C.db, "groups", g.id, "msgs"), orderBy("createdAt", "desc"), limit(80)), function (s) {
-    var arr = s.docs.map(function (d) { var x = d.data({ serverTimestamps: "estimate" }); x.id = d.id; return x; }).reverse();
-    var atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80; box.innerHTML = "";
+    var arr = s.docs.map(function (d) { var x = d.data({ serverTimestamps: "estimate" }); x.id = d.id; return x; }).reverse(), prev = 0;
+    var atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80, keep = box.scrollTop; box.innerHTML = "";
     arr.forEach(function (m) {
-      if (C.blocked().has(m.from)) return; var mine = m.from === uid();
-      var d = el('<div class="so-m' + (mine ? " me" : "") + '">' + (mine ? "" : "<small></small>") + '<span></span></div>'); if (!mine) d.querySelector("small").textContent = m.name || "Member"; var sp = d.querySelector("span"); if (C.e2e.isGrp(m.text)) { sp.textContent = "…"; C.e2e.decGroup(m.text, m.k, g.id).then(function (t) { sp.textContent = t; if (atEnd) box.scrollTop = box.scrollHeight; }); } else sp.textContent = m.text; box.appendChild(d);
+      if (C.blocked().has(m.from)) return; var mine = m.from === uid(), at = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : Date.now(); Chat.dayBar(box, at, prev); prev = at;
+      var d = el('<div class="so-m' + (mine ? " me" : "") + '" role="button" tabindex="0" data-id="' + m.id + '">' + (mine ? "" : "<small></small>") + '<span class="tx"></span></div>'); if (!mine) d.querySelector("small").textContent = (m.name || "Member") + ((G.g.mt || {})[m.from] ? " · " + G.g.mt[m.from] : "");
+      var show = function (t) { texts[m.id] = t; var sp = d.querySelector(".tx"); if (!sp) return; var c = Chat.special(m.id, t), q = c ? null : Fmt.parseQuote(t); if (c) { sp.replaceWith(c); d.style.width = "84%"; } else { sp.innerHTML = (q ? '<span class="reply-quote" style="display:block"><b>' + Fmt.esc(q.name) + "</b>" + Fmt.esc(q.snip) + "</span>" : "") + Fmt.html(q ? q.text : t); var w = String((me() || {}).name || "").split(" ")[0]; if (!mine && (/(^|\s)@(everyone|sab|सब)\b/i.test(t) || (w.length > 1 && t.toLowerCase().indexOf("@" + w.toLowerCase()) >= 0))) d.style.outline = "2px solid var(--accent)"; } if (atEnd) box.scrollTop = box.scrollHeight; pinned(); };
+      if (C.e2e.isGrp(m.text)) { d.querySelector(".tx").textContent = "…"; C.e2e.decGroup(m.text, m.k, g.id).then(show); } else show(m.text);
+      var rc = {}; Object.keys(m.reactions || {}).forEach(function (k) { rc[m.reactions[k]] = (rc[m.reactions[k]] || 0) + 1; }); var ks = Object.keys(rc); if (ks.length) { var r = el('<div class="msg-reactions"></div>'); ks.forEach(function (k) { var c = el('<span class="rchip"></span>'); c.textContent = k + " " + rc[k]; r.appendChild(c); }); d.appendChild(r); }
+      d.addEventListener("click", function (e) { if (!e.target.closest("a,.v3-poll,.spoil")) act(m); }); box.appendChild(d);
     });
     if (!arr.length) box.innerHTML = '<div class="so-empty">' + T("No messages yet. Say hello 👋", "अभी कोई मैसेज नहीं। नमस्ते बोलो 👋") + '</div>';
-    if (atEnd || !G.seen) box.scrollTop = box.scrollHeight; G.seen = true;
+    if (atEnd || !G.seen) box.scrollTop = box.scrollHeight; else box.scrollTop = keep; G.seen = true;
   }, function () {}));
   // Private group: har message sadasyon ke phone par hi khulta hai. Kisi ke paas naya app na ho to saaf dikhta hai ki encryption band hai.
   function lock() { if (!G || !G.g || !$("gLock")) return Promise.resolve([]); if (G.g.public) { $("gLock").textContent = T("🌐 Public group: not end-to-end encrypted", "🌐 पब्लिक ग्रुप: एंड-टू-एंड एन्क्रिप्टेड नहीं"); return Promise.resolve(null); }
@@ -298,9 +323,9 @@ function drawGroup() {
     return lock().then(function (miss) { return miss && !miss.length ? C.e2e.encGroup(t, g.id, G.g.members) : { text: t }; }).then(function (x) { return addDoc(col, Object.assign(base, x)).then(function () { return updateDoc(gdoc(g.id), { lastText: x.k ? "🔒" : t.slice(0, 60), lastAt: serverTimestamp(), lastFrom: uid() }); }); });
   }
   function send() {
-    var inp = $("gIn"), t = inp.value.trim().slice(0, 500); if (!t || !C.rate("gmsg", 8, 10000)) return; inp.value = "";
+    var inp = $("gIn"), t = inp.value.trim().slice(0, 500); if (!t || !C.rate("gmsg", 8, 10000)) return; inp.value = ""; var raw = t; if (quote) { var qt = quote.t; t = Fmt.quoteText(quote.name, qt, t); if (t.length > 500) t = Fmt.quoteText(quote.name, qt.slice(0, 20), raw).slice(0, 500); setQuote(null); }
     post(t)
-      .then(function () { var m = /^@(?:saathi|साथी)[\s,:]*(.*)$/i.exec(t); if (!m || !C.askSaathi || !C.rate("atsaathi", 5, 60000)) return; return C.askSaathi(m[1].trim()).then(function (a) { return post(("✦ Saathi AI: " + a).slice(0, 500)); }); }).catch(function (e) { C.toast(C.errMsg(e)); inp.value = t; });
+      .then(function () { var m = /^@(?:saathi|साथी)[\s,:]*(.*)$/i.exec(raw); if (!m || !C.askSaathi || !C.rate("atsaathi", 5, 60000)) return; return C.askSaathi(m[1].trim()).then(function (a) { return post(("✦ Saathi AI: " + a).slice(0, 500)); }); }).catch(function (e) { C.toast(C.errMsg(e)); inp.value = raw; });
   }
   $("gSend").addEventListener("click", send); $("gIn").addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
   // who is in the voice room right now
