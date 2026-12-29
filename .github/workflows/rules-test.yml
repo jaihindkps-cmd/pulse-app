@@ -29,4 +29,4 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm i playwright@1 && npx playwright install --with-deps chromium
           cd "$GITHUB_WORKSPACE" && PW_DIR="$RUNNER_TEMP/pw" node tests/smoke/smoke.mjs
-          cd tests/rules && PW_DIR="$RUNNER_TEMP/pw" npm run e2e
+          cd tests/rules && export PW_DIR="$RUNNER_TEMP/pw" && npm run e2e:relogin && npm run e2e:v3 && npm run e2e
