@@ -1,2 +1,9 @@
-Copyright (c) 2026 Pulse. All rights reserved.
-This software and its source code are proprietary. You may not copy, modify, distribute, sublicense or create derivative works without written permission from the owner.
+Pulse
+Copyright (c) 2026-2027 Kshiteesh Singh. All rights reserved.
+
+Pulse, its source code, design, screens, text, icons and name are the personal work and property of Kshiteesh Singh ("the Owner").
+No part may be copied, hosted, published, sold, sublicensed, reverse engineered, or used to build another product or to train
+software, without the Owner's written permission. Being able to view this code does not give any right to use it.
+
+Open-source parts (for example Firebase, @noble/post-quantum, qrcode-generator, Capacitor, Electron, MediaPipe) belong to their own
+authors and stay under their own licences.
