@@ -78,7 +78,7 @@ try {
   check("admin: no uncaught page errors", a.errors.length === 0, a.errors.join(" | ").slice(0, 300));
   check("admin: no unexpected console errors", unexpected(a.consoleErrors).length === 0, unexpected(a.consoleErrors).join(" | ").slice(0, 300));
   const adm = await p2.evaluate(() => ({ h1: document.querySelector("h1")?.textContent, root: document.getElementById("root")?.innerText.slice(0, 80) }));
-  check("admin: shell renders", /moderation/i.test(adm.h1 || "") && !!adm.root, JSON.stringify(adm));
+  check("admin: shell renders", /owner console/i.test(adm.h1 || "") && !!adm.root, JSON.stringify(adm));
   console.log("info: blocked external hosts:", [...new Set([...s.blocked, ...a.blocked])].join(", ") || "none");
   await ctx2.close();
 } catch (e) { console.log("FAIL  harness error", e); failed++; }

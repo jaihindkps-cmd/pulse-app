@@ -2,9 +2,9 @@
 // Chalao: npm run attack   (RULES=<file> se kisi purani rules file par bhi chala sakte ho)
 const { initializeTestEnvironment } = require("@firebase/rules-unit-testing");
 const firebase = require("firebase/compat/app"); require("firebase/compat/firestore");
-const fs = require("fs"), path = require("path");
+const sha = (x) => require("crypto").createHash("sha256").update(x).digest("hex"); const fs = require("fs"), path = require("path");
 (async () => {
-  const rules = fs.readFileSync(process.env.RULES || path.join(__dirname, "..", "..", "firestore.rules"), "utf8");
+  const rules = fs.readFileSync(process.env.RULES || path.join(__dirname, "..", "..", "firestore.rules"), "utf8").replace(/myHash\(\) == '[a-f0-9]{64}'/, "myHash() == '" + sha("owner@pulse.test") + "'");
   const env = await initializeTestEnvironment({ projectId: "demo-attack", firestore: { rules, host: "127.0.0.1", port: parseInt((process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080").split(":")[1], 10) } });
   await env.clearFirestore();
   const F = firebase.firestore.FieldValue, ts = () => F.serverTimestamp(), JPG = "data:image/jpeg;base64,AAAA", XSS = 'x)"><img src=x onerror=alert(1)>', BIG = "A".repeat(600000);
@@ -33,9 +33,50 @@ const fs = require("fs"), path = require("path");
     await f.doc("handles/victim_1").set({ uid: V }); await f.doc("follows/" + W + "_" + V).set({ from: W, to: V }); await f.doc("notices/" + V + "/items/a").set({ k: "like", from: W }); await f.doc("notes/" + V).set({ text: "raaz" }); await f.doc("users/" + V + "/private/prefs").set({ j: "{}" }); await f.doc("users/" + V + "/saved/p1").set({ at: 1 });
     await f.doc("stories/s9").set({ uid: V, name: "Victim", mode: "friends", text: "x" }); await f.doc("stories/s9/views/" + W).set({ u: W, name: "Friend", e: "" }); await f.doc("matches/" + hw + "/messages/vo1").set({ from: W, text: "p", img: "e2m1:abc", vo: true, createdAt: 1 }); await f.doc("matches/" + vw + "/votes/m1_" + V).set({ m: "m1", u: V, o: 0 }); await f.doc("groups/g1/msgs/w1").set({ from: W, name: "Friend", text: "hi" }); await f.doc("groups/g2/votes/w1_" + V).set({ m: "w1", u: V, o: 1 });
     await f.doc("blocks/" + W + "_" + H).set({ blocker: W, blocked: H }); await f.doc("posts/pw000000").set({ uid: W, name: "Friend", text: "w", likedBy: [] }); });
+  const mail = (u, e, ver = true) => env.authenticatedContext(u, { email_verified: ver, email: e }).firestore();
+  const own = mail("ownerUUUUUUUUUUUUUUUUUUUUUUU", "Owner@Pulse.test"), co = mail("coownUUUUUUUUUUUUUUUUUUUUUUU", "co@x.com"), mod = mail("moderUUUUUUUUUUUUUUUUUUUUUUU", "mod@x.com"), fake = mail("fakeeUUUUUUUUUUUUUUUUUUUUUUU", "owner@pulse.test", false), coRaw = mail("coowwUUUUUUUUUUUUUUUUUUUUUUU", "co@x.com", false);
+  await env.withSecurityRulesDisabled(async (c) => { const f = c.firestore(); await f.doc("team/" + sha("co@x.com")).set({ role: "coowner", hint: "co" }); await f.doc("team/" + sha("mod@x.com")).set({ role: "moderator", hint: "mo" }); await f.doc("audit/a1").set({ act: "ban", by: "x" }); await f.doc("banAsk/someuid1").set({ by: "x" }); await f.doc("crashes/c1").set({ msg: "x" }); await f.doc("config/app").set({ en: "hi" }); await f.doc("matches/" + vw + "/pq/" + "A".repeat(20)).set({ by: V, k: {} }); });
+  const TM = (x) => Object.assign({ role: "moderator", label: "n", hint: "n", at: ts() }, x), AU = (by, x) => Object.assign({ by, act: "ban", on: "x", note: "", at: ts() }, x), CF = (x) => Object.assign({ en: "", hi: "", nid: "", maint: false, min: 0, off: [], at: ts() }, x);
+  const KK = (a, b) => ({ [a]: "A".repeat(1500), [b]: "B".repeat(1500) }), pq = (id) => "matches/" + id + "/pq/" + "B".repeat(20);
+  // Sahi kaam chalna bhi chahiye: warna "sab band" bhi test paas kar deta.
+  const YES = [["maalik team jode", () => own.doc("team/" + sha("new@x.com")).set(TM())], ["maalik ban kare", () => own.doc("bans/u1").set({ at: ts(), by: "o" })], ["maalik switch badle", () => own.doc("config/app").set(CF({ off: ["calls"] }))], ["maalik devices dekhe", () => own.collection("devices").limit(5).get()],
+    ["saathi maalik report padhe", () => co.collection("reports").limit(5).get()], ["saathi maalik verify dekhe", () => co.collection("verifications").limit(5).get()], ["saathi maalik Premium de", () => co.doc("premium/u1").set({ at: ts() })], ["moderator report padhe", () => mod.collection("reports").limit(5).get()], ["moderator ban maange", () => mod.doc("banAsk/someuid2").set({ by: "moderUUUUUUUUUUUUUUUUUUUUUUU", why: "x", rid: "", at: ts() })], ["moderator itihaas likhe", () => mod.collection("audit").add(AU("moderUUUUUUUUUUUUUUUUUUUUUUU"))], ["moderator apna role dekhe", () => mod.doc("team/" + sha("mod@x.com")).get()], ["bina login config padhe", () => anon.doc("config/app").get()], ["quantum raaz apni chat me", () => h.doc(pq(hw)).set({ by: H, k: KK(H, W), at: ts() })]];
+  let yes = 0; for (const [n, f] of YES) { try { await f(); yes++; } catch (e) { console.log("SAHI KAAM RUKA:", n, e.code); process.exitCode = 1; } } console.log("SAHI KAAM: " + yes + "/" + YES.length);
   const PV = "posts/p2pollAAAA", cm = (pid, x, lim) => { const b = h.batch(), c = h.collection("posts/" + pid + "/comments").doc(); b.set(c, Object.assign({ uid: H, name: "Hacker", text: "hi", createdAt: ts() }, x)); b.update(h.doc("posts/" + pid), { cc: F.increment(1), lc: c.id }); if (lim !== false) b.set(h.doc("limits/" + H), { cmt: ts() }, { merge: true }); return b.commit(); };
   const post = (x) => Object.assign({ uid: H, name: "Hacker", text: "hi", likedBy: [], createdAt: ts() }, x);
   const A = [
+    ["TEAM", "user khud ko team me daale", () => h.doc("team/" + sha(H.slice(0, 6) + "@x.com")).set(TM({ role: "coowner" }))],
+    ["TEAM", "user team ki list dekhe", () => h.collection("team").get()],
+    ["TEAM", "user doosre ka role dekhe", () => h.doc("team/" + sha("co@x.com")).get()],
+    ["TEAM", "saathi maalik kisi ko jode", () => co.doc("team/" + sha("z@x.com")).set(TM())],
+    ["TEAM", "saathi maalik moderator ko hataye", () => co.doc("team/" + sha("mod@x.com")).delete()],
+    ["TEAM", "moderator khud ko saathi maalik banaye", () => mod.doc("team/" + sha("mod@x.com")).update({ role: "coowner", at: ts() })],
+    ["TEAM", "role me 'owner' likhna", () => own.doc("team/" + sha("z@x.com")).set(TM({ role: "owner" }))],
+    ["TEAM", "bina verify email se maalik banna", () => fake.collection("reports").limit(5).get()],
+    ["TEAM", "bina verify email se saathi maalik banna", () => coRaw.collection("reports").limit(5).get()],
+    ["TEAM", "saathi maalik ban kare", () => co.doc("bans/" + V).set({ at: ts() })],
+    ["TEAM", "saathi maalik phone saaf kare", () => co.doc("deviceCmd/" + DEV).set({ action: "wipe", n: "2" })],
+    ["TEAM", "saathi maalik phone ki list dekhe", () => co.collection("devices").limit(5).get()],
+    ["TEAM", "saathi maalik gumnaam ka asli naam khole", () => co.doc("anonMap/aidVictim0000000000001").get()],
+    ["TEAM", "saathi maalik switch badle", () => co.doc("config/app").set(CF({ maint: true }))],
+    ["TEAM", "saathi maalik niji chat padhe", () => co.doc("matches/" + vw + "/messages/m1").get()],
+    ["TEAM", "maalik niji chat padhe", () => own.doc("matches/" + vw + "/messages/m1").get()],
+    ["TEAM", "moderator report mitaye", () => mod.doc("reports/r1").delete()],
+    ["TEAM", "moderator verification selfie dekhe", () => mod.collection("verifications").limit(5).get()],
+    ["TEAM", "moderator Premium de", () => mod.doc("premium/" + H).set({ at: ts() })],
+    ["TEAM", "moderator ban maang hataye", () => mod.doc("banAsk/someuid1").delete()],
+    ["AUDIT", "maalik bhi itihaas mitaye", () => own.doc("audit/a1").delete()],
+    ["AUDIT", "maalik bhi itihaas badle", () => own.doc("audit/a1").update({ act: "x" })],
+    ["AUDIT", "moderator kisi aur ke naam se likhe", () => mod.collection("audit").add(AU(V))],
+    ["AUDIT", "user itihaas padhe", () => h.collection("audit").get()],
+    ["AUDIT", "user itihaas likhe", () => h.collection("audit").add(AU(H))],
+    ["CONFIG", "user maintenance laga de", () => h.doc("config/app").set(CF({ maint: true }))],
+    ["CONFIG", "anjaan hissa band karna", () => own.doc("config/app").set(CF({ off: ["login"] }))],
+    ["PQ", "doosron ki chat ka raaz padhna", () => h.doc("matches/" + vw + "/pq/" + "A".repeat(20)).get()],
+    ["PQ", "doosron ki chat me raaz likhna", () => h.doc(pq(vw)).set({ by: H, k: KK(V, W), at: ts() })],
+    ["PQ", "teesre insaan ki chaabi jodna", () => h.doc("matches/" + hw + "/pq/" + "C".repeat(20)).set({ by: H, k: KK(H, V), at: ts() })],
+    ["PQ", "bana hua raaz badalna", () => h.doc(pq(hw)).update({ k: KK(H, W) })],
+    ["PQ", "kachra raaz", () => h.doc("matches/" + hw + "/pq/" + "D".repeat(20)).set({ by: H, k: { [H]: "x", [W]: "y" }, at: ts() })],
     ["V3", "doosre ka poll vote badalna", () => h.doc(PV).update({ ["pv." + W]: 1 })],
     ["V3", "poll me galat vikalp", () => h.doc(PV).update({ ["pv." + H]: 9 })],
     ["V3", "doosre ka reaction hatana", () => h.doc(PV).update({ ["rx." + W]: F.delete() })],

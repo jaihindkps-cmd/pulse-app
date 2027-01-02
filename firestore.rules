@@ -7,9 +7,15 @@ service cloud.firestore {
     // Asli insaan ka saboot: email verify hona zaroori (link par click). Bina verify ke sirf apni profile ban/dikh sakti hai.
     function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
     function me() { return request.auth.uid; }
-    // Creator (admin): sirf ek verified email. Repo public hai, isliye email nahi, uska SHA-256 likha hai.
-    // Badalna ho to: printf '%s' 'naya@email' | sha256sum
-    function isAdmin() { return request.auth != null && request.auth.token.email_verified == true && hashing.sha256(request.auth.token.email.lower().toUtf8()).toHexString() == 'e05fed02cb2b8d744aea899fff29fbf52e6de7280c27bd152e943ae9182f604b'; }
+    // MAALIK (owner): sirf ek verified email, hamesha ke liye. Ise koi team member, koi doc, koi app badal nahi sakta.
+    // Email khula nahi likhte, uska SHA-256 likha hai. Badalna ho to: printf '%s' 'naya@email' | sha256sum
+    function myHash() { return hashing.sha256(request.auth.token.email.lower().toUtf8()).toHexString().lower(); } // .lower() zaroori: toHexString BADE akshar deta hai
+    function isOwner() { return request.auth != null && request.auth.token.email_verified == true && myHash() == 'e05fed02cb2b8d744aea899fff29fbf52e6de7280c27bd152e943ae9182f604b'; }
+    // Team: team/{email ka sha256} = { role: 'coowner' | 'moderator' }. Sirf maalik likhta/mitata hai; mitate hi adhikar turant khatam.
+    function teamRole(roles) { return request.auth != null && request.auth.token.email_verified == true && 'email' in request.auth.token
+      && exists(/databases/$(database)/documents/team/$(myHash())) && get(/databases/$(database)/documents/team/$(myHash())).data.role in roles; }
+    function isAdmin() { return isOwner() || teamRole(['coowner']); }          // maalik + saathi maalik
+    function isStaff() { return isOwner() || teamRole(['coowner', 'moderator']); } // upar wale + moderator
     function myMode() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('mode', 'friends'); }
     function notBanned() { return !exists(/databases/$(database)/documents/bans/$(request.auth.uid)); }
     function now() { return request.time; }
@@ -17,7 +23,7 @@ service cloud.firestore {
     function txt(d, k, n) { return d.get(k, '') is string && d.get(k, '').size() <= n; }
     function jpegOrEmpty(v) { return v == null || (v is string && v.matches('^$|data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
     // Pulse ki team ban kar thagi na ho: aise naam sirf creator rakh sakta hai.
-    function nameOk(n) { return isAdmin() || !n.lower().matches('.*(pulse *(official|admin|support|team|help|care|security)|official *pulse|saathi *ai).*'); }
+    function nameOk(n) { return !n.lower().matches('.*(pulse *(official|admin|support|team|help|care|security)|official *pulse|saathi *ai).*') || isOwner(); }
     // Ye niji cheezein public profile me nahi rehti (users/{uid}/private/me aur circle/{uid} me hain). Purane app ki
     // purani value rukavat na bane, par nayi value yahan nahi likhi ja sakti.
     function noNewSecrets(d, old) {
@@ -28,7 +34,7 @@ service cloud.firestore {
     }
     function userKeys() {
       return ['name','age','city','work','about','looking','mode','gender','seeking','hidden','consentV','consentAt','createdAt','creator','verified','verifyPending',
-        'photo','interests','pk','un','lastSeen','saathiVoice','cvName','refBy','trustedContact','saathiMemory','circleMembers','safetyStatus','safetyStatusAt',
+        'photo','interests','pk','pq','un','lastSeen','saathiVoice','cvName','refBy','trustedContact','saathiMemory','circleMembers','safetyStatus','safetyStatusAt',
         'ageMax','ageMin','cabout','community','company','csite','desig','diet','edu','exp','field','height','jobType','managed','marital','notice','prefCity','religion','resume','role','skills','tongue',
         'cPosts','cMsgs','cSwipes','cMatches','cApps','cJobs','cCalls','cSongs','cRooms','cAi','cStatus','cDuets','cFeedback','cSupport'];
     }
@@ -50,7 +56,7 @@ service cloud.firestore {
     function ownsHandle(h) { return h is string && h.matches('[a-z0-9_]{3,20}') && getAfter(/databases/$(database)/documents/handles/$(h)).data.uid == me(); }
     match /handles/{h} {
       allow get: if signedIn();
-      allow create: if signedIn() && notBanned() && h.matches('[a-z0-9_]{3,20}') && (isAdmin() || !h.matches('.*(pulse|admin|support|official|saathi|helpdesk).*'))
+      allow create: if signedIn() && notBanned() && h.matches('[a-z0-9_]{3,20}') && (!h.matches('.*(pulse|admin|support|official|saathi|helpdesk).*') || isOwner())
         && request.resource.data.keys().hasOnly(['uid', 'at']) && request.resource.data.uid == me() && request.resource.data.at == now()
         && getAfter(/databases/$(database)/documents/users/$(me())).data.get('un', '') == h;
       allow delete: if loggedIn() && resource.data.uid == me();
@@ -98,7 +104,7 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if loggedIn() && (uid == me() || signedIn());
       // List hamesha chhoti: koi ek query me poora user base nahi utaar sakta.
-      allow list: if signedIn() && (isAdmin() || request.query.limit <= 100);
+      allow list: if signedIn() && (request.query.limit <= 100 || isAdmin());
       allow create: if loggedIn() && uid == me() && notBanned() && nameOk(request.resource.data.name)
         && request.resource.data.keys().hasOnly(userKeys()) && noNewSecrets(request.resource.data, {})
         && jpegOrEmpty(request.resource.data.get('photo', '')) && request.resource.data.get('photo', '').size() <= 45000
@@ -108,8 +114,8 @@ service cloud.firestore {
         && request.resource.data.get('work', '').size() <= 60
         && request.resource.data.get('about', '').size() <= 300
         && genderOkFor(request.resource.data) && request.resource.data.get('un', '') == ''
-        && (request.resource.data.get('creator', false) == false || isAdmin())
-        && (isAdmin() || (request.resource.data.get('verified', false) == false && request.resource.data.get('verifyPending', false) == false));
+        && (request.resource.data.get('creator', false) == false || isOwner())
+        && ((request.resource.data.get('verified', false) == false && request.resource.data.get('verifyPending', false) == false) || isOwner());
       // Normal self-edit (full profile, own uid only) OR admin flipping ONLY the verified/
       // verifyPending flags on SOMEONE ELSE's doc (Identity verification Approve/Reject,
       // and Members panel Ban/Premium never touch this collection at all).
@@ -139,7 +145,7 @@ service cloud.firestore {
           && request.resource.data.get('safetyStatus', '') in ['', 'safe', 'checkin']
           && request.resource.data.get('religion', '').size() <= 60 && request.resource.data.get('prefCity', '').size() <= 100
           && (request.resource.data.get('verified', false) == resource.data.get('verified', false) || isAdmin())
-          && (request.resource.data.get('creator', false) == resource.data.get('creator', false) || isAdmin())
+          && (request.resource.data.get('creator', false) == resource.data.get('creator', false) || isOwner())
           && (request.resource.data.get('verifyPending', false) == true || request.resource.data.get('verifyPending', false) == resource.data.get('verifyPending', false) || isAdmin()))
         || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified', 'verifyPending']))
       );
@@ -165,7 +171,7 @@ service cloud.firestore {
       // Chat ki chaabi ka backup: phone par hi passphrase se band hokar aata hai. Passphrase server ko kabhi nahi milta.
       match /private/key {
         allow create, update: if signedIn() && uid == me()
-          && request.resource.data.keys().hasOnly(['v', 'it', 'salt', 'iv', 'ct', 'pub', 'at']) && request.resource.data.v == 1 && request.resource.data.it >= 600000
+          && request.resource.data.keys().hasOnly(['v', 'it', 'salt', 'iv', 'ct', 'pub', 'pq', 'at']) && request.resource.data.get('pq', true) == true && request.resource.data.v == 1 && request.resource.data.it >= 600000
           && txt(request.resource.data, 'salt', 60) && txt(request.resource.data, 'iv', 40) && txt(request.resource.data, 'ct', 1200) && txt(request.resource.data, 'pub', 200);
       }
 
@@ -226,7 +232,7 @@ service cloud.firestore {
         && request.resource.data.get('photo', '').size() <= 400000
         && request.resource.data.get('photo', '').matches('^$|data:image/jpeg;base64,[A-Za-z0-9+/=]+')
         && (request.resource.data.get('text', '').size() > 0 || request.resource.data.get('photo', '').size() > 0);
-      allow delete: if signedIn() && (resource.data.uid == me() || isAdmin());
+      allow delete: if signedIn() && (resource.data.uid == me() || isStaff());
       // Kisne dekha: sirf status wale ko (aur khud ko) dikhta hai.
       match /views/{u} {
         allow read: if signedIn() && (u == me() || get(/databases/$(database)/documents/stories/$(id)).data.uid == me());
@@ -285,14 +291,14 @@ service cloud.firestore {
         && (request.resource.data.cc == resource.data.get('cc', 0) + 1
              ? (!exists(cm(id, request.resource.data.lc)) && existsAfter(cm(id, request.resource.data.lc)))
              : (request.resource.data.cc == resource.data.get('cc', 0) - 1 && exists(cm(id, request.resource.data.lc)) && !existsAfter(cm(id, request.resource.data.lc))));
-      allow delete: if signedIn() && (resource.data.uid == me() || isAdmin());
+      allow delete: if signedIn() && (resource.data.uid == me() || isStaff());
       function cm(p, c) { return /databases/$(database)/documents/posts/$(p)/comments/$(c); }
       match /comments/{c} {
         allow read: if signedIn();
         allow create: if signedIn() && notBanned() && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'createdAt']) && request.resource.data.createdAt == now()
           && request.resource.data.uid == me() && request.resource.data.name == myName() && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300
           && !isBlocked(get(/databases/$(database)/documents/posts/$(id)).data.uid, me()) && getAfter(/databases/$(database)/documents/posts/$(id)).data.lc == c && paced('cmt', 3);
-        allow delete: if signedIn() && (resource.data.uid == me() || isAdmin() || get(/databases/$(database)/documents/posts/$(id)).data.uid == me());
+        allow delete: if signedIn() && (resource.data.uid == me() || get(/databases/$(database)/documents/posts/$(id)).data.uid == me() || isStaff());
       }
     }
 
@@ -430,22 +436,22 @@ service cloud.firestore {
           && notBanned() && request.resource.data.from == me()
           && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'replyTo', 'img', 'aud', 'dur', 'call', 'med', 'exp', 'fwd', 'file', 'fn', 'vo'])
           // document: sirf encrypted roop me, naam bhi encrypted. Ek baar dekhne wali photo: 'vo'
-          && (!('file' in request.resource.data) || (request.resource.data.file is string && request.resource.data.file.size() <= 620000 && request.resource.data.file.matches('e2m1:[A-Za-z0-9+/=:]+')
-              && request.resource.data.fn is string && request.resource.data.fn.size() <= 1200 && request.resource.data.fn.matches('e2e1:[A-Za-z0-9+/=:]+')))
-          && (!('vo' in request.resource.data) || (request.resource.data.vo == true && request.resource.data.img.matches('e2m1:.*')))
+          && (!('file' in request.resource.data) || (request.resource.data.file is string && request.resource.data.file.size() <= 620000 && request.resource.data.file.matches('(e2m1|e2m2):[A-Za-z0-9_+/=:]+')
+              && request.resource.data.fn is string && request.resource.data.fn.size() <= 1200 && request.resource.data.fn.matches('(e2e1|e2e2):[A-Za-z0-9_+/=:]+')))
+          && (!('vo' in request.resource.data) || (request.resource.data.vo == true && request.resource.data.img.matches('(e2m1|e2m2):.*')))
           && (!('exp' in request.resource.data) || (request.resource.data.exp is timestamp && request.resource.data.exp > now() && request.resource.data.exp <= now() + duration.value(91, 'd')))
           && (!('fwd' in request.resource.data) || request.resource.data.fwd == true)
           && request.resource.data.createdAt == now()
           // photo/voice: naya app encrypted (e2m1:) bhejta hai, purana app sirf seedha data-URL. Remote link ya script kabhi nahi.
           && (!('img' in request.resource.data) || (request.resource.data.img.size() <= 420000
-              && request.resource.data.img.matches('(data:image/jpeg;base64,|e2m1:)[A-Za-z0-9+/=:]+')))
+              && request.resource.data.img.matches('(data:image/jpeg;base64,|e2m1:|e2m2:)[A-Za-z0-9_+/=:]+')))
           && (!('aud' in request.resource.data) || (request.resource.data.aud.size() <= 420000
-              && request.resource.data.aud.matches('(data:audio/[a-z0-9.+-]+(;codecs=[a-z0-9.,]+)?;base64,|e2m1:)[A-Za-z0-9+/=:]+')))
+              && request.resource.data.aud.matches('(data:audio/[a-z0-9.+-]+(;codecs=[a-z0-9.,]+)?;base64,|e2m1:|e2m2:)[A-Za-z0-9_+/=:]+')))
           && (!('call' in request.resource.data) || (request.resource.data.call.keys().hasOnly(['k', 'id', 'mode', 'sdp'])
               && request.resource.data.call.get('sdp', '').size() <= 60000))
           && (!('med' in request.resource.data) || request.resource.data.med.keys().size() <= 4)
           && request.resource.data.text is string && request.resource.data.text.size() > 0
-          && (request.resource.data.text.size() <= 1000 || (request.resource.data.text.size() <= 6000 && request.resource.data.text.matches('e2e1:[A-Za-z0-9+/=:]+')))
+          && (request.resource.data.text.size() <= 1000 || (request.resource.data.text.size() <= 6000 && request.resource.data.text.matches('(e2e1|e2e2):[A-Za-z0-9_+/=:]+')))
           && exists(/databases/$(database)/documents/matches/$(mid))
           && !isBlocked(me(), otherOf(mid)) && !isBlocked(otherOf(mid), me())
           // optional "reply to" quote -- jo bheja ja raha hai usi ka ek chhota snapshot, koi extra field nahi
@@ -454,7 +460,7 @@ service cloud.firestore {
                && request.resource.data.replyTo.id is string
                && request.resource.data.replyTo.from is string
                && request.resource.data.replyTo.text is string
-               && (request.resource.data.replyTo.text.size() <= 120 || (request.resource.data.replyTo.text.size() <= 1000 && request.resource.data.replyTo.text.matches('e2e1:[A-Za-z0-9+/=:]+')))));
+               && (request.resource.data.replyTo.text.size() <= 120 || (request.resource.data.replyTo.text.size() <= 1000 && request.resource.data.replyTo.text.matches('(e2e1|e2e2):[A-Za-z0-9_+/=:]+')))));
         // Reactions: dono me se koi bhi emoji laga/hata sakta hai, lekin SIRF apni hi entry -- kisi aur ki nahi, aur na hi message ka text badal sakta hai.
         allow update: if signedIn() && inPair(mid) && notBanned()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
@@ -467,7 +473,7 @@ service cloud.firestore {
           && !resource.data.keys().hasAny(['img', 'aud', 'call', 'med', 'del', 'file'])
           && request.resource.data.editedAt == now() && now() < resource.data.createdAt + duration.value(15, 'm')
           && request.resource.data.text is string && request.resource.data.text.size() > 0
-          && (request.resource.data.text.matches('e2e1:[A-Za-z0-9+/=:]+') ? request.resource.data.text.size() <= 6000 : (request.resource.data.text.size() <= 1000 && !resource.data.text.matches('e2e1:.*')));
+          && (request.resource.data.text.matches('(e2e1|e2e2):[A-Za-z0-9_+/=:]+') ? request.resource.data.text.size() <= 6000 : (request.resource.data.text.size() <= 1000 && !resource.data.text.matches('e2e[12]:.*')));
         // Sabke liye hatana: sirf apna, 48 ghante tak. Andar ka sab mitna zaroori hai, sirf nishaan bachta hai.
         allow update: if signedIn() && inPair(mid) && resource.data.from == me() && !resource.data.keys().hasAny(['call', 'med'])
           && now() < resource.data.createdAt + duration.value(48, 'h')
@@ -481,6 +487,15 @@ service cloud.firestore {
         allow delete: if signedIn() && inPair(mid) && 'exp' in resource.data && resource.data.exp < now();
       }
 
+      // Quantum-safe raaz, dono ke liye band. Ek baar likha to badalta nahi: purane message hamesha khulein.
+      match /pq/{kid} {
+        allow get: if signedIn() && inPair(mid);
+        allow create: if signedIn() && notBanned() && inPair(mid) && exists(/databases/$(database)/documents/matches/$(mid)) && kid.matches('[A-Za-z0-9]{20}')
+          && request.resource.data.keys().hasOnly(['by', 'k', 'at']) && request.resource.data.by == me() && request.resource.data.at == now()
+          && request.resource.data.k.keys().hasOnly(mid.split('_')) && request.resource.data.k.size() == 2
+          && request.resource.data.k[mid.split('_')[0]].size() > 1400 && request.resource.data.k[mid.split('_')[0]].size() < 1700 && request.resource.data.k[mid.split('_')[0]].matches('[A-Za-z0-9+/=:]+') && request.resource.data.k[mid.split('_')[1]].size() > 1400 && request.resource.data.k[mid.split('_')[1]].size() < 1700 && request.resource.data.k[mid.split('_')[1]].matches('[A-Za-z0-9+/=:]+');
+        allow update, delete: if false; // ek ne mitaya to doosre ki purani chat band ho jaati
+      }
       match /votes/{id} {
         allow read: if signedIn() && inPair(mid);
         allow create, update: if signedIn() && notBanned() && inPair(mid) && exists(/databases/$(database)/documents/matches/$(mid)) && voteOk(id);
@@ -527,16 +542,17 @@ service cloud.firestore {
         && txt(request.resource.data, 'to', 60) && txt(request.resource.data, 'against', 60) && txt(request.resource.data, 'rid', 60)
         && request.resource.data.get('reason', '').size() <= 200
         && request.resource.data.get('log', '').size() <= 4000;
-      // Creator sirf reports padh sakta hai (aur kuch nahi).
-      allow read, delete: if isAdmin();
+      // Team padh sakti hai; hatana sirf maalik / saathi maalik (moderator saboot nahi mita sakta).
+      allow read: if isStaff();
+      allow delete: if isAdmin();
     }
 
-    // Ban: sirf creator likhta hai; user sirf apni ban-sthiti dekh sakta hai.
+    // Phone aur ban: sirf maalik.
     // Device registry: a device writes only its own record; only the owner lists them or sends lock / wipe / remove commands.
     match /devices/{id} {
-      allow get: if isAdmin() || (loggedIn() && resource.data.uid == me());
-      allow list: if isAdmin();
-      allow delete: if isAdmin() || (loggedIn() && resource.data.uid == me());
+      allow get: if (loggedIn() && resource.data.uid == me()) || isOwner();
+      allow list: if isOwner();
+      allow delete: if (loggedIn() && resource.data.uid == me()) || isOwner();
       // id = <phone>_<uid>: ek phone par do account hon to dono alag dikhte hain. Purane app ki id (<phone>) bhi chalti hai.
       allow create, update: if loggedIn() && id.matches('[A-Za-z0-9-]{16,40}(_' + me() + ')?')
         && (resource == null || resource.data.uid == me())
@@ -551,17 +567,47 @@ service cloud.firestore {
         return exists(/databases/$(database)/documents/devices/$(id + '_' + me()))
           || (exists(/databases/$(database)/documents/devices/$(id)) && get(/databases/$(database)/documents/devices/$(id)).data.uid == me());
       }
-      allow get: if isAdmin() || (loggedIn() && myDevice());
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow get: if (loggedIn() && myDevice()) || isOwner();
+      allow list: if isOwner();
+      allow write: if isOwner();
       allow update: if loggedIn() && myDevice()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt']);
     }
 
     match /bans/{uid} {
-      allow get: if signedIn() && (uid == me() || isAdmin());
+      allow get: if signedIn() && (uid == me() || isStaff());
       allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow write: if isOwner(); // har ban par maalik ki haan
+    }
+
+    // Team member ban khud nahi kar sakta, maalik se maangta hai. who = uid, ya gumnaam hisse ki aid.
+    match /banAsk/{who} {
+      allow read: if isStaff();
+      allow create, update: if isStaff() && who.matches('[A-Za-z0-9_-]{6,60}') && request.resource.data.keys().hasOnly(['by', 'why', 'rid', 'at'])
+        && request.resource.data.by == me() && request.resource.data.at == now() && txt(request.resource.data, 'why', 300) && txt(request.resource.data, 'rid', 60);
+      allow delete: if isOwner();
+    }
+    match /team/{h} {
+      allow get: if (signedIn() && 'email' in request.auth.token && h == myHash()) || isOwner();
+      allow list, delete: if isOwner();
+      allow create, update: if isOwner() && h.matches('[a-f0-9]{64}') && h != myHash()
+        && request.resource.data.keys().hasOnly(['role', 'label', 'hint', 'at']) && request.resource.data.role in ['coowner', 'moderator']
+        && txt(request.resource.data, 'label', 40) && txt(request.resource.data, 'hint', 60) && request.resource.data.at == now();
+    }
+    // Kaam ka itihaas: likha ja sakta hai, badla ya mitaya kabhi nahi (maalik se bhi nahi).
+    match /audit/{id} {
+      allow read: if isAdmin();
+      allow create: if isStaff() && request.resource.data.keys().hasOnly(['by', 'act', 'on', 'note', 'at']) && request.resource.data.by == me() && request.resource.data.at == now()
+        && request.resource.data.act is string && request.resource.data.act.size() > 0 && request.resource.data.act.size() <= 30 && txt(request.resource.data, 'on', 80) && txt(request.resource.data, 'note', 300);
+      allow update, delete: if false;
+    }
+    // Door se switch: soochna, maintenance, kam se kam version, kaun se hisse band. Login se pehle bhi padhna zaroori hai.
+    match /config/app {
+      allow get: if true;
+      allow write: if isOwner() && request.resource.data.keys().hasOnly(['en', 'hi', 'nid', 'maint', 'min', 'off', 'at'])
+        && txt(request.resource.data, 'en', 300) && txt(request.resource.data, 'hi', 300) && txt(request.resource.data, 'nid', 20)
+        && request.resource.data.get('maint', false) is bool && request.resource.data.get('min', 0) is int
+        && request.resource.data.get('off', []) is list && request.resource.data.get('off', []).hasOnly(['calls', 'anon', 'nearby', 'stories']) && request.resource.data.at == now();
     }
 
     // Bhajan Room: code (doc id) jaanne wala hi jud sakta hai. List band. Chat sirf members ke liye.
@@ -624,7 +670,7 @@ service cloud.firestore {
     // Yahan kahin bhi asli uid nahi likha jaata. Har vyakti ka ek random "aid" hai; aid -> uid ka naata sirf anonMap me hai,
     // jise sirf wahi vyakti aur (report/ban ke liye) creator padh sakta hai.
     match /anonMap/{aid} {
-      allow get: if isAdmin() || (signedIn() && (resource == null || resource.data.uid == me()));
+      allow get: if (signedIn() && (resource == null || resource.data.uid == me())) || isOwner();
       allow list: if false;
       allow create: if signedIn() && notBanned() && aid.matches('[A-Za-z0-9]{20,28}') && request.resource.data.keys().hasOnly(['uid', 'at']) && request.resource.data.uid == me();
       allow update, delete: if false; // badla/mitaya ja sakta to ban se bacha ja sakta tha
@@ -644,7 +690,7 @@ service cloud.firestore {
         && request.resource.data.alias is string && request.resource.data.alias.size() <= 30
         && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300
         && request.resource.data.get('audio', '').size() <= 280000;
-      allow delete: if signedIn() && (isAdmin() || resource.data.from == myAid());
+      allow delete: if signedIn() && (resource.data.from == myAid() || isStaff());
     }
     match /anonOpen/{aid} {
       allow read: if signedIn();
@@ -689,9 +735,9 @@ service cloud.firestore {
       }
     }
     // Purane collections me asli uid tha: ab koi nahi padh sakta. Sirf creator safai kar sakta hai.
-    match /supportRooms/{tid=**} { allow read, delete: if isAdmin(); }
-    match /supportReq/{rid=**} { allow read, delete: if isAdmin(); }
-    match /supportOpen/{u} { allow read: if isAdmin(); allow delete: if isAdmin() || (loggedIn() && u == me()); }
+    match /supportRooms/{tid=**} { allow read, delete: if isOwner(); }
+    match /supportReq/{rid=**} { allow read, delete: if isOwner(); }
+    match /supportOpen/{u} { allow read: if isOwner(); allow delete: if isOwner() || (loggedIn() && u == me()); }
 
     // Jobs: recruiter apni job likhta/badalta/hatata hai. Sab verified log padh sakte hain.
     match /jobs/{jid} {

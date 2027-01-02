@@ -1,5 +1,9 @@
 // Pulse (Firebase version): Auth + Firestore + Hosting, sab free (Spark) plan par.
+import "./guard.js";
 import { initializeApp } from "firebase/app";
+import { mount, OWNER_HASH } from "./owner.js";
+import { watchRemote, stopRemote } from "./remote.js";
+import { page, row } from "./v3ui.js";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, setPersistence, browserLocalPersistence, GoogleAuthProvider, onAuthStateChanged, signOut, deleteUser, sendEmailVerification, sendPasswordResetEmail } from "firebase/auth";
 import { initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot, serverTimestamp, limitToLast, connectFirestoreEmulator, arrayUnion, arrayRemove, Timestamp, writeBatch, deleteField, increment, getDocFromCache, getDocsFromCache, getCountFromServer, persistentLocalCache, persistentSingleTabManager } from "firebase/firestore";
 import { addDoc, settle } from "./commit.js";
@@ -34,7 +38,7 @@ initShell();
   var $ = function (id) { return document.getElementById(id); };
   var root = document.documentElement;
   // Creator ki pehchaan sirf hash se (repo aur app bundle public hain). Asli rok Firestore rules me hai.
-  var CREATOR_HASH = "e05fed02cb2b8d744aea899fff29fbf52e6de7280c27bd152e943ae9182f604b", isOwner = false;
+  var CREATOR_HASH = OWNER_HASH, isOwner = false;
   function checkOwner(u) {
     isOwner = false; if (!u || !u.email || !u.emailVerified || !window.crypto || !crypto.subtle) return Promise.resolve();
     return crypto.subtle.digest("SHA-256", new TextEncoder().encode(u.email.toLowerCase())).then(function (h) { isOwner = Array.prototype.map.call(new Uint8Array(h), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("") === CREATOR_HASH; }).catch(function () {});
@@ -50,9 +54,8 @@ initShell();
   function ini(n) { return esc((n || "?").trim().charAt(0).toUpperCase()); }
   function ms(v) { return v && v.toMillis ? v.toMillis() : Date.now(); }
   function ago(t) {
-    var s = Math.floor((Date.now() - t) / 1000);
-    if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + "m ago";
-    if (s < 86400) return Math.floor(s / 3600) + "h ago"; return Math.floor(s / 86400) + "d ago";
+    var s = Math.floor((Date.now() - t) / 1000), hi = getLang() === "hi", n = s < 3600 ? Math.floor(s / 60) : s < 86400 ? Math.floor(s / 3600) : Math.floor(s / 86400), k = s < 3600 ? 0 : s < 86400 ? 1 : 2;
+    if (s < 60) return hi ? "अभी-अभी" : "just now"; return hi ? n + [" मिनट", " घंटे", " दिन"][k] + " पहले" : n + ["m", "h", "d"][k] + " ago";
   }
   function hm(t) { var d = new Date(t); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); }
   function snapData(d) { return d.data({ serverTimestamps: "estimate" }); }
@@ -203,11 +206,13 @@ initShell();
     initAnon({ db: db, uid: function () { return AID; }, realUid: function () { return UID; }, alias: function (r) { return aliasFor(r, AID); }, age: function () { return ME && ME.age; }, toast: toast, errMsg: errMsg, rate: rate, moderate: function (t) { if (CRISIS.test(t)) return { crisis: CRISIS_REPLY }; if (ABUSE.test(t)) return { abuse: true }; return null; } });
     }).catch(function () {});
   }
-  function stopAll() { startedFor = null; Feed.stopFeed(); Chat.stopChatUI(); Lock.release(); AID = null; saathiHist = []; stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
+  function stopAll() { startedFor = null; stopRemote(); Feed.stopFeed(); Chat.stopChatUI(); Lock.release(); AID = null; saathiHist = []; stopSocial(); stopAnon(); stopDevice(); leaveRoom(true); stopNearby(); endCall(false); player.stop(); unsubs.forEach(function (u) { try { u(); } catch (e) {} }); unsubs = []; }
 
   // ---- start / stop ----
+  // App taiyar hote-hote user ne tab daba diya ho to use feed par wapas mat kheencho.
+  var picked = "";
   function start() {
-    startedFor = UID; $("auth").hidden = true; booting(false);
+    startedFor = UID; picked = ""; $("auth").hidden = true; booting(false);
     $("meAv").textContent = $("pAv").textContent = (ME.name || "?").charAt(0).toUpperCase();
     $("pName").innerHTML = esc(ME.name) + creatorBadge(ME); $("pHandle").textContent = ME.city || "";
     $("eName").value = ME.name || ""; $("eUn").value = ME.un ? "@" + ME.un : ""; $("eCity").value = ME.city || ""; $("eWork").value = ME.work || ""; $("eAbout").value = ME.about || "";
@@ -218,7 +223,7 @@ initShell();
       applyMode(); listenApps(); listenReqs(); onboard(); paintInterests(); paintStreakMeter(); listenCalls(); listenSongs(); initSocial({ db: db, uid: function () { return UID; }, me: function () { return ME; }, toast: toast, errMsg: errMsg, showTab: showTab, rate: rate, blocked: function () { return blocked; }, askSaathi: askSaathi, e2e: E2E });
       initDevice({ db: db, uid: function () { return UID; } });
     Chat.initChatUI(kit()); Story.initStories(kit()); Lock.trackTime(function () { return +Chat.setting("limit") || 0; });
-    setupAnon(); registerPush(db, UID); turnServers().then(function (t) { if (t) Call.setTurn(t); }); Feed.initFeed(kit()); listenStories(); listenMatches(); refreshLocToggle(); showTab("feed"); setLive(); paintAv(); creatorPanel(); pendingRoom(); heartbeat(); ensureCreatorFlag();
+    setupAnon(); registerPush(db, UID); turnServers().then(function (t) { if (t) Call.setTurn(t); }); Feed.initFeed(kit()); listenStories(); listenMatches(); refreshLocToggle(); showTab(picked || "feed"); picked = ""; setLive(); paintAv(); creatorPanel(); pendingRoom(); heartbeat(); ensureCreatorFlag();
     });
   }
   // One-time self-write so OTHER members' screens can show the 👑 Creator badge (creatorBadge() below).
@@ -290,8 +295,8 @@ initShell();
   var explicitLogout = false, cachedStart = false, startedFor = null;
   // Pehle bhi isi phone par khul chuka hai: phone me rakhi profile se turant kholo, server se jaanch peeche hoti rahe.
   function enter(u, data) {
-    showFormsQuiet(); UID = u.uid; ME = Object.assign({}, data, { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, updateDoc: updateDoc, recover: recoverKey }, UID, ME.pk);
-    var uidNow = UID; return checkOwner(u).then(function () { var priv = Vault.load(db, UID, ME).catch(function () {}); return cachedStart ? null : priv; }).then(function () { if (UID === uidNow) start(); });
+    showFormsQuiet(); UID = u.uid; ME = Object.assign({}, data, { uid: UID }); E2E.init({ db: db, doc: doc, getDoc: getDoc, setDoc: setDoc, serverTimestamp: serverTimestamp, updateDoc: updateDoc, recover: recoverKey, myPq: ME.pq, backupStale: function () { setTimeout(function () { toast(T0("Save your chat backup once more to turn on quantum-safe chats (Me tab)", "क्वांटम-सुरक्षित चैट के लिए चैट बैकअप एक बार फिर सेव करो (मैं टैब)")); }, 9000); } }, UID, ME.pk);
+    var uidNow = UID; return checkOwner(u).then(function () { if (UID === uidNow) watchRemote(db, function () { return isOwner; }); var priv = Vault.load(db, UID, ME).catch(function () {}); return cachedStart ? null : priv; }).then(function () { if (UID === uidNow) start(); });
   }
   function kickBanned() { signOut(auth); showForms(); showAuth(); $("authErr").textContent = "This account has been suspended for breaking the rules."; }
   function verifyLater(u) {
@@ -351,7 +356,7 @@ initShell();
     $("screenTitle").textContent = titles[name];
     try { if (name === "discover") loadDeck(); if (name === "jobs") loadJobs(); } catch (e) { toast("Could not load this screen. Please try again."); } if (name === "nearby") loadNearby(); else stopNearby(); if (name === "studio") renderLib(); if (name === "chats") { $("chatDot").hidden = true; renderChats(); } if (name === "profile") { renderCircle(); renderJourney(); }
   }
-  document.querySelectorAll(".tab").forEach(function (t) { t.addEventListener("click", function () { var k = t.getAttribute("data-tab"); if (!UID) return; if (k === "more") { $("moreSheet").hidden = !$("moreSheet").hidden; return; } showTab(k); }); });
+  document.querySelectorAll(".tab").forEach(function (t) { t.addEventListener("click", function () { var k = t.getAttribute("data-tab"); if (!UID) return; if (k === "more") { $("moreSheet").hidden = !$("moreSheet").hidden; return; } picked = k; showTab(k); }); });
   $("moreNearby").addEventListener("click", function () { showTab("nearby"); });
   $("moreStudio").addEventListener("click", function () { showTab("studio"); });
   document.addEventListener("pointerdown", function (e) { var m = $("moreSheet"); if (!m.hidden && !m.contains(e.target) && !$("tabMore").contains(e.target)) m.hidden = true; });
@@ -841,7 +846,7 @@ initShell();
     var w = el('<div data-notr><p></p><input id="kbA" type="password" autocomplete="new-password" maxlength="128"><input id="kbB" type="password" autocomplete="new-password" maxlength="128"><button type="button" class="btn-grad" id="kbGo" style="width:100%"></button></div>'); chatInfo(L("🔑 Chat backup", "🔑 चैट बैकअप"), w);
     w.querySelector("p").textContent = L("Pick a passphrase of 10 or more characters. On a new phone it opens your old messages. Pulse never sees it and cannot reset it, so write it down.", "10 या ज़्यादा अक्षर का पासफ़्रेज़ चुनो। नए फ़ोन पर इसी से पुराने मैसेज खुलेंगे। Pulse इसे कभी नहीं देखता और बदल नहीं सकता, इसलिए लिखकर रखो।"); $("kbA").placeholder = L("Passphrase", "पासफ़्रेज़"); $("kbB").placeholder = L("Again", "दोबारा"); $("kbA").setAttribute("aria-label", $("kbA").placeholder); $("kbB").setAttribute("aria-label", $("kbB").placeholder); $("kbGo").textContent = L("Save backup", "बैकअप सेव करो");
     $("kbGo").addEventListener("click", function () { var a = $("kbA").value; if (a !== $("kbB").value) { toast(L("The two don't match", "दोनों एक जैसे नहीं हैं")); return; } if (E2E.weakPass(a)) { toast(L("Use at least 10 characters, not only numbers", "कम से कम 10 अक्षर रखो, सिर्फ़ नंबर नहीं")); return; } this.disabled = true; var bt = this;
-      E2E.makeBackup(a).then(function (b) { return setDoc(doc(db, "users", UID, "private", "key"), Object.assign(b, { at: serverTimestamp() })); }).then(function () { $("policyUI").hidden = true; toast(L("Backup saved ✅", "बैकअप सेव हो गया ✅")); }).catch(function (e) { bt.disabled = false; toast(errMsg(e)); }); });
+      E2E.makeBackup(a).then(function (b) { return setDoc(doc(db, "users", UID, "private", "key"), Object.assign(b, { at: serverTimestamp() })); }).then(function () { E2E.backupSaved(); $("policyUI").hidden = true; toast(L("Backup saved ✅", "बैकअप सेव हो गया ✅")); }).catch(function (e) { bt.disabled = false; toast(errMsg(e)); }); });
   });
   function paintCrash() { $("crashTgl").textContent = (crashSetting() ? "✅ " : "⬜ ") + L("Send crash reports (no personal data)", "गड़बड़ की रिपोर्ट भेजो (निजी डेटा नहीं)"); }
   $("crashTgl").addEventListener("click", function () { crashSetting(!crashSetting()); paintCrash(); }); paintCrash();
@@ -857,7 +862,7 @@ initShell();
   }
   function startReply(m) {
     replyDraft = { id: m.id, from: m.from, fromName: m.mine ? ME.name : (activeChat && activeChat.name), text: clean(m.text, 120) };
-    $("rpName").textContent = m.mine ? "You" : (replyDraft.fromName || ""); $("rpText").textContent = replyDraft.text; $("replyPreview").hidden = false;
+    $("rpName").textContent = m.mine ? (getLang() === "hi" ? "आप" : "You") : (replyDraft.fromName || ""); $("rpText").textContent = replyDraft.text; $("replyPreview").hidden = false;
     $("msgInput").focus();
   }
   function cancelReply() { replyDraft = null; if (editing) { editing = null; $("msgInput").value = ""; } $("replyPreview").hidden = true; }
@@ -934,7 +939,7 @@ initShell();
       }
     }
     $("convo").classList.add("open");
-    if (!c.ai) { Chat.enterChat(c); Chat.gestures(function (id) { var m = activeChat && (activeChat.list || []).filter(function (x) { return x.id === id; })[0]; if (m && !m.del) startReply(m); }); var cm = curMatch(); if (cm) Chat.pinBar(c, cm.pin, jumpTo); } else Chat.leaveChat();
+    if (!c.ai) { E2E.quantum(c.id); Chat.enterChat(c); Chat.gestures(function (id) { var m = activeChat && (activeChat.list || []).filter(function (x) { return x.id === id; })[0]; if (m && !m.del) startReply(m); }); var cm = curMatch(); if (cm) Chat.pinBar(c, cm.pin, jumpTo); } else Chat.leaveChat();
     $("plusBtn").hidden = !!c.ai;
   }
   // ---- Security code (WhatsApp/Signal jaisa): dono phone par same number = beech me koi nahi ----
@@ -945,8 +950,9 @@ initShell();
   }
   $("secCodeBtn").addEventListener("click", function () {
     var c = activeChat; if (!c || c.ai) return;
-    E2E.safety(c.id).then(function (r) {
+    Promise.all([E2E.safety(c.id), E2E.quantum(c.id)]).then(function (z) { var r = z[0], qs = z[1];
       var hi = getLang() === "hi"; $("policyText").innerHTML = '<h3>🔑 ' + (hi ? "सिक्योरिटी कोड" : "Security code") + '</h3>' + (r ? '<p>' + esc(hi ? c.name + " के फ़ोन पर भी यही नंबर दिखना चाहिए। फ़ोन पर बोलकर या साथ बैठकर मिलाओ। एक जैसा हो तो चैट के बीच में कोई नहीं है, Pulse भी नहीं।" : c.name + " should see the same number on their phone. Compare it on a call or in person. If it matches, nobody is in between, not even Pulse.") + '</p><p data-notr style="font:700 20px/1.7 monospace;letter-spacing:1px;text-align:center">' + r.code + '</p>' : '<p>' + esc(hi ? c.name + " ने अभी नया Pulse नहीं खोला है, इसलिए यह चैट अभी एन्क्रिप्टेड नहीं है।" : c.name + " hasn't opened the new Pulse yet, so this chat isn't encrypted yet.") + '</p>');
+      if (r) $("policyText").appendChild(el('<p data-notr id="qsafe">' + (qs ? T0("🛡 Quantum-safe: on. Each message has a second lock made to resist future quantum computers.", "🛡 क्वांटम-सुरक्षित: चालू। हर मैसेज पर दूसरा ताला है, जो आगे के क्वांटम कंप्यूटर को रोकने के लिए बना है।") : T0("🛡 Quantum-safe: not yet. It turns on when both of you open the new Pulse.", "🛡 क्वांटम-सुरक्षित: अभी नहीं। तुम दोनों नया Pulse खोलोगे तो चालू होगा।")) + "</p>"));
       $("policyUI").hidden = false;
     }).catch(function (e) { toast(errMsg(e)); });
   });
@@ -1649,19 +1655,12 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
 
   // ---- activity counters (admin monitoring only -- counts, never message content) ----
   // Flat top-level fields (not dotted paths) so counts update the same way in every
-  // Firestore client. See ACTIVITY_FIELDS below for what each one means.
+  // Firestore client. 
   function bump(field, n) {
     if (!UID) return;
     if (ME) ME[field] = (ME[field] || 0) + (n || 1); // local echo so same-session reads (Journey Score) stay live
     Vault.count(field, n);
   }
-  var ACTIVITY_FIELDS = [
-    { k: "cPosts", lbl: "Posts" }, { k: "cMsgs", lbl: "Msgs" }, { k: "cSwipes", lbl: "Swipes" },
-    { k: "cMatches", lbl: "Matches" }, { k: "cApps", lbl: "Applications" }, { k: "cJobs", lbl: "Jobs posted" },
-    { k: "cCalls", lbl: "Calls" }, { k: "cSongs", lbl: "Songs played" }, { k: "cRooms", lbl: "Aarti rooms" },
-    { k: "cAi", lbl: "AI chats" }, { k: "cStatus", lbl: "Status posts" },
-    { k: "cDuets", lbl: "Duet Songs" }, { k: "cFeedback", lbl: "Date feedback given" }, { k: "cSupport", lbl: "Support Circle msgs" }
-  ];
   // ---- Trust & Journey Score: a compounding badge from how a person actually uses Pulse across
   // every feature -- the thing a copycat app can't fake without copying their whole history too. ----
   function journeyScore(u) {
@@ -1886,108 +1885,12 @@ return writeMsg(c, { text: x }); }); }).catch(function (e) { toast(errMsg(e)); }
   });
 
   // ---- Creator panel (sirf creator email; sirf reports + ginti) ----
+  // Maalik ka panna (src/owner.js). Team ke log /admin.html se aate hain.
   function creatorPanel() {
-    var u = auth.currentUser, box = $("creatorBox"); if (!u || !isOwner) { box.hidden = true; return; }
-    box.hidden = false; box.innerHTML = '<div class="section-title">Creator Panel</div><div class="st-note">Shows reports and totals only. Private chats and who-blocked-whom are never visible, by design.</div><div id="crNew" class="cr-row" style="display:none;background:var(--grad);color:#fff;border-radius:10px;padding:8px 10px;margin-bottom:6px"></div><div id="crStats"></div><div id="crGrowth"></div><div id="crOverview"></div><div id="crList"></div><div class="st-row" style="margin-top:8px"><input class="bh-in" id="crUid" placeholder="User ID to ban / unban" style="margin:0"><button class="btn-outline" id="crBan" style="padding:0 12px">Ban</button><button class="btn-outline" id="crUnban" style="padding:0 12px">Unban</button></div>';
-    // Owner ko (Facebook/Insta owner jaisa) pata chalna chahiye kitne log join kar rahe hain aur
-    // kaunse mode me — ye sab sirf "count" queries hain (Firestore free quota me cheap), har document
-    // padhna nahi padta.
-    (function () {
-      var now = new Date(), todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-      var weekStart = new Date(now.getTime() - 7 * 86400000);
-      var todayCut = Timestamp.fromDate(todayStart), weekCut = Timestamp.fromDate(weekStart);
-      var MODES = [["friends", "Friendship"], ["dating", "Dating"], ["marriage", "Marriage"], ["jobseeker", "Job seekers"], ["recruiter", "Recruiters"]];
-      var lastVisit = +localStorage.getItem("crLastVisit") || 0;
-      Promise.all([
-        getCountFromServer(collection(db, "users")),
-        getCountFromServer(collection(db, "posts")),
-        getCountFromServer(query(collection(db, "users"), where("createdAt", ">=", todayCut))),
-        getCountFromServer(query(collection(db, "users"), where("createdAt", ">=", weekCut))),
-        getCountFromServer(collection(db, "reports")),
-        lastVisit ? getCountFromServer(query(collection(db, "users"), where("createdAt", ">=", Timestamp.fromMillis(lastVisit)))) : Promise.resolve(null),
-        lastVisit ? getCountFromServer(query(collection(db, "reports"), where("createdAt", ">=", Timestamp.fromMillis(lastVisit)))) : Promise.resolve(null)
-      ].concat(MODES.map(function (m) { return getCountFromServer(query(collection(db, "users"), where("mode", "==", m[0]))); }))).then(function (r) {
-        $("crStats").innerHTML = '<div class="cr-row">Members: <b>' + r[0].data().count + '</b> · Naye aaj: <b>' + r[2].data().count + '</b> · Naye is hafte: <b>' + r[3].data().count + '</b> · Posts: <b>' + r[1].data().count + '</b> · Total reports: <b>' + r[4].data().count + '</b></div>';
-        var modeLine = MODES.map(function (m, i) { return m[1] + ": <b>" + r[7 + i].data().count + "</b>"; }).join(" · ");
-        $("crGrowth").innerHTML = '<div class="cr-row" style="color:var(--faint);font-size:12px">Mode breakdown — ' + modeLine + '</div>';
-        if (lastVisit && r[5] && r[6]) {
-          var nn = r[5].data().count, nr = r[6].data().count;
-          if (nn || nr) { var box2 = $("crNew"); box2.style.display = ""; box2.textContent = "Pichli baar check kiya tha " + ago(lastVisit) + " pehle — tab se " + nn + " naye members aur " + nr + " naye reports aaye hain."; }
-        }
-        localStorage.setItem("crLastVisit", String(Date.now()));
-      }).catch(function () {});
-    })();
-    getDocs(query(collection(db, "reports"), orderBy("createdAt", "desc"), limit(30))).then(function (s) {
-      var l = $("crList"); l.innerHTML = s.empty ? '<div class="cr-row">No reports 🎉</div>' : "";
-      s.forEach(function (d) { var r = d.data(); var row = el('<div class="cr-row" data-notr>Reported <b>' + esc(r.to || r.against) + '</b>: ' + esc(r.reason || "") + ' <button class="btn-outline" style="padding:4px 10px">Fill ID</button> <button class="btn-grad cb" style="padding:4px 10px">Ban</button> <button class="btn-outline cd" style="padding:4px 10px">Dismiss</button></div>'); row.querySelector("button").addEventListener("click", function () { $("crUid").value = r.to || r.against || ""; });
-        row.querySelector(".cb").addEventListener("click", function () { if (window.confirm("Ban this member? You are approving this action.")) (r.to ? Promise.resolve(r.to) : getDoc(doc(db, "anonMap", r.against)).then(function (m) { return m.exists() ? m.data().uid : r.against; })).then(function (who) { return setDoc(doc(db, "bans", who), { at: serverTimestamp(), by: UID, why: String(r.reason || "").slice(0, 100) }); }).then(function () { deleteDoc(doc(db, "reports", d.id)); row.remove(); toast("Banned"); }).catch(function (e) { toast(errMsg(e)); }); });
-        row.querySelector(".cd").addEventListener("click", function () { deleteDoc(doc(db, "reports", d.id)).then(function () { row.remove(); }).catch(function (e) { toast(errMsg(e)); }); }); l.appendChild(row); });
-    }).catch(function (e) { toast(errMsg(e)); });
-    $("crBan").addEventListener("click", function () { var id = clean($("crUid").value, 60); if (id) setDoc(doc(db, "bans", id), { at: serverTimestamp(), by: UID }).then(function () { toast("Banned"); }).catch(function (e) { toast(errMsg(e)); }); });
-    box.appendChild(el('<div class="st-row" style="margin-top:8px"><button class="btn-grad" id="crPrem" style="padding:6px 12px">Grant Premium</button><button class="btn-outline" id="crUnprem" style="padding:6px 12px;margin-left:6px">Remove Premium</button></div>'));
-    $("crPrem").addEventListener("click", function () { var id = clean($("crUid").value, 60); if (id) setDoc(doc(db, "premium", id), { at: serverTimestamp(), by: UID }).then(function () { toast("Premium granted"); }).catch(function (e) { toast(errMsg(e)); }); });
-    $("crUnprem").addEventListener("click", function () { var id = clean($("crUid").value, 60); if (id) deleteDoc(doc(db, "premium", id)).then(function () { toast("Premium removed"); }).catch(function (e) { toast(errMsg(e)); }); });
-    $("crUnban").addEventListener("click", function () { var id = clean($("crUid").value, 60); if (id) deleteDoc(doc(db, "bans", id)).then(function () { toast("Unbanned"); }).catch(function (e) { toast(errMsg(e)); }); });
-    box.appendChild(el('<div><div class="section-title" style="margin-top:14px">Identity verification requests</div><div id="crVerify" class="st-note">Loading…</div></div>'));
-    getDocs(query(collection(db, "verifications"), orderBy("createdAt", "desc"), limit(20))).then(function (s) {
-      var l = $("crVerify"); l.innerHTML = s.empty ? "No pending requests." : "";
-      s.forEach(function (d) { var r = d.data(), row = el('<div class="cr-row" data-notr style="align-items:center;gap:10px"><div style="width:46px;height:46px;border-radius:10px;background:' + (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(r.photo || '') ? 'center/cover url(' + r.photo + ')' : '#444') + ';flex:none"></div><b>' + esc(r.name || d.id) + '</b><button class="btn-grad" style="padding:4px 10px;margin-left:auto">Approve</button><button class="btn-outline" style="padding:4px 10px">Reject</button></div>');
-        row.querySelectorAll("button")[0].addEventListener("click", function () { updateDoc(doc(db, "users", d.id), { verified: true, verifyPending: false }).then(function () { return deleteDoc(doc(db, "verifications", d.id)); }).then(function () { row.remove(); toast("Approved"); }).catch(function (e) { toast(errMsg(e)); }); });
-        row.querySelectorAll("button")[1].addEventListener("click", function () { updateDoc(doc(db, "users", d.id), { verified: false, verifyPending: false }).then(function () { return deleteDoc(doc(db, "verifications", d.id)); }).then(function () { row.remove(); toast("Rejected"); }).catch(function (e) { toast(errMsg(e)); }); });
-        l.appendChild(row); });
-    }).catch(function (e) { $("crVerify").textContent = errMsg(e); });
-    // Members: who joined, their mode, last-active time, Premium/Ban status — for monitoring + direct action. Admin-only (see firestore.rules).
-    box.appendChild(el('<div><div class="section-title" style="margin-top:14px">Members (join date · last active · Premium/Ban)</div><input class="bh-in" id="crMemQ" placeholder="Search by name" style="margin-bottom:8px"><div id="crMembers" class="st-note">Loading…</div></div>'));
-    var allMembers = [], premiumSet = {}, bannedSet = {};
-    function memberRow(u) {
-      var now = Date.now(), last = ms(u.lastSeen), online = last && (now - last) < 420000;
-      var joined = u.createdAt ? ago(ms(u.createdAt)) : "—";
-      var active = last ? (online ? "online now 🟢" : "offline since " + ago(last)) : "never active";
-      var isPrem = !!premiumSet[u.id], isBanned = !!bannedSet[u.id];
-      var acts = ACTIVITY_FIELDS.filter(function (f) { return +u[f.k] > 0; }).map(function (f) { return u[f.k] + " " + f.lbl; });
-      var actLine = acts.length ? acts.join(" · ") : "No activity yet";
-      var row = el('<div class="cr-row" data-notr style="flex-wrap:wrap;gap:4px 10px;align-items:center"><b>' + esc(u.name || "(no name)") + '</b>' + chip(u.mode || "friends") + (u.hidden ? chip("paused") : "") + (u.verified ? ' <span title="Identity verified">✔️</span>' : "") + (isPrem ? chip("⭐ Premium") : "") + (isBanned ? chip("🚫 Banned") : "") + '<span style="color:var(--faint);font-size:12px">joined ' + esc(joined) + ' · ' + esc(active) + '</span><div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn-outline cm-prem" style="padding:2px 10px">' + (isPrem ? "Remove Premium" : "Grant Premium") + '</button><button class="btn-outline cm-ban" style="padding:2px 10px">' + (isBanned ? "Unban" : "Ban") + '</button></div><div style="width:100%;color:var(--faint);font-size:12px">' + esc(actLine) + '</div></div>');
-      row.querySelector(".cm-prem").addEventListener("click", function () {
-        var ref = doc(db, "premium", u.id);
-        (isPrem ? deleteDoc(ref) : setDoc(ref, { at: serverTimestamp(), by: UID })).then(function () { if (isPrem) delete premiumSet[u.id]; else premiumSet[u.id] = true; toast(isPrem ? "Premium removed" : "Premium granted"); paintMembers(); }).catch(function (e) { toast(errMsg(e)); });
-      });
-      row.querySelector(".cm-ban").addEventListener("click", function () {
-        if (!isBanned && !window.confirm("Ban " + (u.name || "this member") + "?")) return;
-        var ref = doc(db, "bans", u.id);
-        (isBanned ? deleteDoc(ref) : setDoc(ref, { at: serverTimestamp(), by: UID })).then(function () { if (isBanned) delete bannedSet[u.id]; else bannedSet[u.id] = true; toast(isBanned ? "Unbanned" : "Banned"); paintMembers(); }).catch(function (e) { toast(errMsg(e)); });
-      });
-      return row;
-    }
-    function paintMembers() {
-      var q = ($("crMemQ").value || "").toLowerCase();
-      var rows = allMembers.filter(function (u) { return !q || (u.name || "").toLowerCase().indexOf(q) >= 0; });
-      var l = $("crMembers"); l.innerHTML = "";
-      if (!rows.length) { l.appendChild(el('<div class="cr-row">No members match.</div>')); return; }
-      rows.forEach(function (u) { l.appendChild(memberRow(u)); });
-    }
-    Promise.all([
-      getDocs(query(collection(db, "users"), orderBy("createdAt", "desc"), limit(100))),
-      getDocs(collection(db, "premium")).catch(function () { return { docs: [] }; }),
-      getDocs(collection(db, "bans")).catch(function () { return { docs: [] }; }),
-      getDocs(query(collection(db, "activity"), orderBy("lastSeen", "desc"), limit(300))).catch(function () { return { docs: [] }; })
-    ]).then(function (r) {
-      var act = {}; r[3].docs.forEach(function (d) { act[d.id] = snapData(d); });
-      allMembers = r[0].docs.map(function (d) { return Object.assign({ id: d.id }, snapData(d), act[d.id] || {}); });
-      r[1].docs.forEach(function (d) { premiumSet[d.id] = true; });
-      r[2].docs.forEach(function (d) { bannedSet[d.id] = true; });
-      paintMembers();
-      var sums = {}; ACTIVITY_FIELDS.forEach(function (f) { sums[f.k] = 0; });
-      var verifiedN = 0, now = Date.now(), onlineN = 0;
-      allMembers.forEach(function (u) {
-        ACTIVITY_FIELDS.forEach(function (f) { sums[f.k] += +u[f.k] || 0; });
-        if (u.verified) verifiedN++;
-        var last = ms(u.lastSeen); if (last && now - last < 420000) onlineN++;
-      });
-      var line1 = "Members (last " + allMembers.length + "): Online now: <b>" + onlineN + "</b> · Premium: <b>" + Object.keys(premiumSet).length + "</b> · Verified: <b>" + verifiedN + "</b> · Banned: <b>" + Object.keys(bannedSet).length + "</b>";
-      var line2 = ACTIVITY_FIELDS.map(function (f) { return f.lbl + ": <b>" + sums[f.k] + "</b>"; }).join(" · ");
-      $("crOverview").innerHTML = '<div class="cr-row">' + line1 + '</div><div class="cr-row" style="margin-top:4px;color:var(--faint);font-size:12px">' + line2 + '</div>';
-    }).catch(function (e) { $("crMembers").textContent = errMsg(e); });
-    $("crMemQ").addEventListener("input", paintMembers);
+    var box = $("creatorBox"); if (!auth.currentUser || !isOwner) { box.hidden = true; return; }
+    box.hidden = false; box.textContent = "";
+    var b = row("👑", T0("Owner console", "मालिक का कंट्रोल"), function () { var p = page(T0("Owner console", "मालिक का कंट्रोल")); mount(p.body, { db: db, uid: UID, role: "owner", hi: getLang() === "hi" }); }); box.appendChild(b);
+    getCountFromServer(collection(db, "reports")).then(function (n) { n = n.data().count; if (n) b.lastChild.textContent += " · " + n + " " + T0("open reports", "खुली शिकायतें"); }).catch(function () {});
   }
 
   // ---- Bhajan Room ----

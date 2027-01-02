@@ -37,10 +37,10 @@ try {
   const secret = "Kal chai par milte hain GUPTBAAT", say = async (p, t) => { await p.fill("#msgInput", t); await p.click("#sendBtn"); };
   await say(B, secret); await tab(A, "chats"); await until(A, () => document.querySelectorAll("#chatList .chat-row").length > 1); await A.evaluate(() => { const m = document.getElementById("matchPop"); m.classList.remove("show"); document.querySelectorAll("#chatList .chat-row")[1].click(); });
   ok("message doosre phone par khula", await until(A, (s) => document.getElementById("convoBody").innerText.includes(s), secret), await last(A, "#convoBody"));
-  const raw = JSON.stringify(await adm("matches/" + mid + "/messages")) + JSON.stringify(await adm("matches/" + mid)); ok("server par message sirf ciphertext hai", raw.includes("e2e1:") && !raw.includes("GUPTBAAT"), raw.slice(0, 300));
+  const raw = JSON.stringify(await adm("matches/" + mid + "/messages")) + JSON.stringify(await adm("matches/" + mid)); ok("quantum-safe parat chalu", raw.includes("e2e2:")); ok("server par message sirf ciphertext hai", /e2e[12]:/.test(raw) && !raw.includes("GUPTBAAT"), raw.slice(0, 300));
   await say(A, "haan pakka"); ok("jawab wapas mila", await until(B, () => document.getElementById("convoBody").innerText.includes("haan pakka")));
   await A.setInputFiles("#photoInput", path.join(root, "icons/icon-192.png")); ok("photo doosre phone par khuli", await until(B, () => !!document.querySelector("#convoBody .chat-img")));
-  const r2 = JSON.stringify(await adm("matches/" + mid + "/messages")); ok("server par photo encrypted hai", r2.includes("e2m1:") && !r2.includes("data:image/jpeg"));
+  const r2 = JSON.stringify(await adm("matches/" + mid + "/messages")); ok("server par photo encrypted hai", /e2m[12]:/.test(r2) && !r2.includes("data:image/jpeg"));
   await B.click("#vnBtn"); await B.waitForTimeout(1800); await B.click("#vnBtn"); ok("voice note doosre phone par", await until(A, () => !!document.querySelector("#convoBody audio")));
   ok("server par voice encrypted hai", !JSON.stringify(await adm("matches/" + mid + "/messages")).includes("data:audio"));
   const code = async (p) => { await p.evaluate(() => document.getElementById("secCodeBtn").click()); await p.waitForTimeout(700); const m = /(\d{5}\s){11}\d{5}/.exec(await last(p, "#policyText")); await p.click("#policyClose"); return m && m[0]; }; const c1 = await code(A), c2 = await code(B); ok("security code dono par ek jaisa", c1 && c1 === c2, c1 + " / " + c2);

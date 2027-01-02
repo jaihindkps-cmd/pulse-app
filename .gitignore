@@ -4,3 +4,5 @@ node_modules
 *.db-*
 .netlify
 *-debug.log
+firestore.owner-test.rules
+firebase.owner-test.json

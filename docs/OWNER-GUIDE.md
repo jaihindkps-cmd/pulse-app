@@ -51,3 +51,10 @@
 5. **वकील** से Terms/Privacy, और 10,000 यूज़र से पहले बाहर की security company से audit।
 
 JSON key, keystore या password कभी repo या chat में मत डालो।
+
+## Maalik console (v4, 2 January 2027)
+App me **Me > Owner console**, ya computer par `https://pulse-704e7.web.app/admin.html`.
+- **Team:** Gmail daalo, role chuno. Saathi maalik: shikayat, pehchan jaanch, Premium, errors. Moderator: sirf shikayat. Ban, phone, team aur Controls sirf tumhare.
+- **Controls:** sabko soochna, kisi hisse ko band karna, maintenance, purana app rokna.
+- **History:** kisne kya kiya. Ise koi mita nahi sakta.
+Nakal ki rok aur kanooni kadam: `docs/OWNERSHIP.md`. Lambi umar ki yojana: `docs/LONG-LIFE.md`.
