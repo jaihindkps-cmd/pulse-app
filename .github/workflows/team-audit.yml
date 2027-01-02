@@ -1,0 +1,23 @@
+# ऑडिट टीम (© Kshiteesh Singh): AI नहीं, credit नहीं। पुरानी "team-nightly" की जगह।
+# पहले यह रोज़ चलकर कई ऐप में कुछ जाँचे बिना "success" दिखाती थी; अब हफ़्ते में एक बार और हर pull request पर सच में जाँचती है।
+name: team-audit
+on:
+  schedule:
+    - cron: '30 21 * * 6'      # रविवार तड़के (भारतीय समय)
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: python3 ops/audit/test_audit.py
+      - run: python3 ops/audit/audit.py --run
